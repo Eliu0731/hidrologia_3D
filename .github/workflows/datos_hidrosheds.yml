@@ -2,6 +2,11 @@ name: Datos HydroSHEDS
 # Recorta HydroRIVERS y HydroLAKES a La Española y guarda los GeoPackage en datos/ (así Colab no baja ~1 GB por sesión).
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - herramientas/preparar_hidrosheds.py
+      - .github/workflows/datos_hidrosheds.yml
 permissions:
   contents: write
 jobs:
