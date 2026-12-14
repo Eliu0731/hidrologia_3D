@@ -41,7 +41,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydro
                 paleta="milos", escala="pais", azimut=315, exag=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
                 carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos",
-                cuenca=None, cuencas=None):
+                cuenca=None, cuencas=None, cubre=True):
     """Genera UN mapa y devuelve [imagen, GeoTIFF del DEM, GeoPackage de ríos y lagos]. tipo: "3d" (Blender) o "2d" (rápido).
     gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_hidro as mh
@@ -52,7 +52,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydro
                       ancho=ancho or 1800, muestras=muestras or 16, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
                       carpeta=carpeta, trabajo=trabajo, progreso=progreso, mostrar=False, pueblos=pueblos, picos=picos, montanas=montanas,
                       carpeta_datos=carpeta_datos, red_densa=red_densa, orden_min=orden_min, perfil=perfil, resaltar=resaltar,
-                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas)
+                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas, cubre=cubre)
 
 
 def mostrar(carpeta="salidas_hidro"):
@@ -71,10 +71,11 @@ def mostrar(carpeta="salidas_hidro"):
     b_cue = W.Button(description="Cargar cuencas", icon="refresh", layout=W.Layout(width="160px"))
     dd_cue = W.Dropdown(options=[], description="Cuenca", layout=ancho(), style=est)
     cb_solo = W.Checkbox(value=True, description="Solo cuencas con nombre de río", indent=False)
+    cb_cubre = W.Checkbox(value=True, description="Provincias que cubre (en pequeño bajo el título)", indent=False)
     lbl_cue = W.HTML("<span style='font:11px sans-serif;color:#777'>Pega el enlace de Drive de tu archivo de cuencas (compartido como «Cualquier "
                      "persona con el enlace») o su ruta y pulsa «Cargar cuencas». La lista va de la más pequeña a la más grande. El mapa, el "
                      "río principal y su perfil se hacen con la cuenca completa, aunque pase por varias provincias.</span>")
-    caja_cue = W.VBox([W.HBox([t_cue, b_cue]), W.HBox([dd_cue, cb_solo]), lbl_cue])
+    caja_cue = W.VBox([W.HBox([t_cue, b_cue]), W.HBox([dd_cue, cb_solo]), cb_cubre, lbl_cue])
     estado_cue = dict(ruta=None)
 
     def cargar_cuencas(_=None):
@@ -228,7 +229,7 @@ def mostrar(carpeta="salidas_hidro"):
                                    montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
                                    red_densa=t_red.value.strip() or None, orden_min=dd_orden.value, perfil=cb_perfil.value, resaltar=cb_resaltar.value,
                                    nombre_rio=t_rio.value.strip() or None, nacientes=(1 if cb_nac.value else 0), estilo=dd_tex.value,
-                                   cuenca=(dd_cue.value if es_cue else None), cuencas=(t_cue.value.strip() if es_cue else None))
+                                   cuenca=(dd_cue.value if es_cue else None), cuencas=(t_cue.value.strip() if es_cue else None), cubre=cb_cubre.value)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -255,7 +256,7 @@ def mostrar(carpeta="salidas_hidro"):
                     tb_zona, dd_prov, caja_cue, tb_tipo, dd_dem, dd_cal, caja_agua, caja_rel, caja_3d, dd_fondo, cp_fondo, t_tit, t_nom, t_aut, capas_caja, html_gpu,
                     W.HBox([cb_cpu, cb_desc]), b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     cambia_zona(None); display(panel)
-    return dict(provincia=dd_prov, zona=tb_zona, cuencas=t_cue, cargar_cuencas=cargar_cuencas, cuenca=dd_cue, solo_rios=cb_solo, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
+    return dict(provincia=dd_prov, zona=tb_zona, cuencas=t_cue, cargar_cuencas=cargar_cuencas, cuenca=dd_cue, solo_rios=cb_solo, cubre=cb_cubre, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
                 agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
                           perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac),
                 relieve=dict(textura=dd_tex, paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),

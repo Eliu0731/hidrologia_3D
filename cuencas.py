@@ -116,3 +116,34 @@ def etiqueta(ruta, clave):
     """Texto corto para nombres de archivo y cachés: «cuenca_dulce_24»."""
     n = _leer(ruta)[1][int(clave)]
     return "cuenca_" + (re.sub(r"[^a-z0-9]+", "_", _norm(n)).strip("_") + "_" if n else "") + str(int(clave))
+
+
+def provincias(geom, minimo=1.0):
+    """[(provincia, % del área de la cuenca)] de las provincias (IGN) que cubre la cuenca, de mayor a menor, sin las de menos de `minimo` %.
+    Si una parte queda fuera de las provincias (Haití o el mar), se añade («fuera de RD», %) cuando pasa del 2 %."""
+    import shapely
+    from shapely.ops import unary_union
+    from pyogrio import raw
+    import relieve as rl
+    meta, _, g, campos = raw.read(rl.LIMITES, force_2d=True, bbox=tuple(geom.bounds))
+    col = campos[list(meta["fields"]).index(rl.CAMPO)]
+    por = {}
+    for w, v in zip(g, col):
+        if w is None: continue
+        p = shapely.make_valid(shapely.from_wkb(w))
+        a = p.intersection(geom).area if p.intersects(geom) else 0.0
+        if a > 0: por[str(v)] = por.get(str(v), 0.0) + a
+    total = geom.area or 1.0
+    filas = sorted(((rl.bonito(k), 100.0 * a / total) for k, a in por.items()), key=lambda t: -t[1])
+    fuera = 100.0 - sum(p for _, p in filas)
+    filas = [(k, p) for k, p in filas if p >= minimo]
+    if fuera > 2.0: filas.append(("fuera de RD", fuera))
+    return filas
+
+
+def texto_provincias(filas):
+    """«Cubre La Romana (82 %) · El Seibo (18 %)» o «En la provincia de La Romana»."""
+    if not filas: return ""
+    if len(filas) == 1 and filas[0][0] != "fuera de RD": return f"En la provincia de {filas[0][0]}"
+    pc = lambda p: "<1" if p < 1 else f"{p:.0f}"
+    return ("Provincias: " if len(filas) > 1 else "") + " · ".join(f"{k} ({pc(p)} %)" for k, p in filas)
