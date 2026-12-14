@@ -22,6 +22,7 @@ Hay dos tipos de mapa:
   - une los extremos de los tramos (tolerancia 1 m) y toma el sentido del agua del sentido de las líneas; si no es coherente, lo saca del relieve (en cada red conectada el agua sale por el extremo más bajo);
   - calcula el **orden de Strahler** sobre la red **completa**, no sobre el recorte de la provincia, para que un río que llega de otra provincia traiga su orden real; lo guarda en caché con los km aguas arriba de cada tramo;
   - elige el **río principal** de la provincia: el recorrido más largo **dentro** de la provincia siguiendo el agua (así no gana un río que solo hace de frontera);
+  - su **nombre** sale de la propia red (si trae un campo de nombre), de OpenStreetMap (el cauce con nombre que más lo acompaña) o de GeoNames (el cauce marcado más aguas abajo junto a él), y va en el título del perfil: «Perfil longitudinal del río Ocoa». Si no se encuentra, dice «del río principal»; en el panel puedes escribirlo a mano en «Río principal»;
   - su **perfil longitudinal** sale del DEM del mapa: la línea fina es el DEM tal cual y la gruesa, el perfil corregido para que no suba nunca aguas abajo (quita puentes, árboles y celdas mezcladas con las laderas).
 - **Ríos**: [HydroSHEDS HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers). El grosor sigue `DIS_AV_CMS` (caudal medio, m³/s) en escala logarítmica de 0,03 a 100 m³/s. Se descarga la primera vez (≈1 GB, una vez por sesión) y se recorta a La Española en `trabajo_hidro/`.
   - Si el servidor de HydroSHEDS no responde, el mapa usa la **red derivada del relieve** que trae el repositorio (`datos/rios_dem_espanola.gpkg`). Se calculó con `pysheds` sobre SRTM a 90 m (cuencas ≥ 2 km², sin el mar ni el fondo del lago Enriquillo), con un caudal estimado de 0,02 m³/s por km² de cuenca. Los créditos dicen cuál se usó.
@@ -43,7 +44,7 @@ Junto a cada mapa se escriben dos archivos:
 
 En el panel se elige:
 - la provincia (las 32), el tipo (3D o 2D), el relieve y la calidad;
-- el **agua**: fuente de los ríos (red densa con su enlace o ruta y el orden mínimo a dibujar; HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo y la leyenda;
+- el **agua**: fuente de los ríos (red densa con su enlace o ruta y el orden mínimo a dibujar; HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo, su nombre (vacío = automático) y la leyenda;
 - el **relieve**: paleta, escala de color (del país o de la provincia), sombreado y dirección de la luz;
 - en el 3D: exageración, inclinación de la cámara y luz (sol o HDRI);
 - el **fondo**, título, nombre, elaboración y las **capas**: pueblos, picos, montañas y ríos.

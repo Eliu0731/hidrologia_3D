@@ -21,6 +21,7 @@ import relieve as rl
 import hidro
 import capas as cc
 import red_densa as rd
+import nombre_rio as nr
 
 BLENDER_URL = "https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
 HDRI_URL = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/photo_studio_loft_hall_2k.hdr"    # el HDRI de 3d-river-maps de Milos (CC0)
@@ -120,7 +121,7 @@ def informar_dispositivo(salida_blender, pedida_gpu=False):
 
 # ---------------------------------------------------------------- datos
 def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, trabajo="trabajo_hidro", progreso=None,
-             red_densa=None, orden_min=1, principal=True):
+             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None):
     """Límite IGN + rejilla + DEM + ríos + lagos de la provincia (+ el río principal y su perfil). Devuelve un dict con todo lo que usan los mapas.
     rios="densa": la red densa propia de `red_densa` (enlace de Drive o ruta), con el grosor según el orden de Strahler (desde `orden_min`)."""
     P = progreso or (lambda f, t="": None)
@@ -151,6 +152,7 @@ def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hy
     if principal and red and lr:
         P(0.27, "Buscando el río principal y su perfil longitudinal…")
         rp, nrp = rd.rio_principal(geom, red)
+        nrp = nr.bonito(nombre_rio.strip()) if (nombre_rio or "").strip() else nr.nombrar(rp, geom, carpeta_datos, nombre, nrp)
     ll, fl = [], None
     if lagos:
         P(0.30, "Leyendo los lagos y embalses…")
@@ -218,7 +220,7 @@ def _ancho_orden(o, u, grosor=1.0, omax=6):
     """Grosor en px (mapa de ~4000 px de lado) según el orden de Strahler: el orden 1 son hilos finos y el mayor orden de la provincia
     (omax, al menos 4) mide unos 12 px, como los ríos grandes del mapa de Milos."""
     o = np.maximum(np.asarray(o, np.float64), 1); t = np.clip((o - 1) / max(3, omax - 1), 0, 1)
-    return (0.7 + 11.5 * t ** 1.35) * u * grosor, np.clip(0.55 + 0.45 * t, 0, 1)
+    return (2.4 + 10.0 * t ** 1.2) * u * grosor, np.clip(0.9 + 0.1 * t, 0, 1)          # arroyos de orden 1 y 2 bien visibles
 
 
 def _omax(D):
@@ -239,7 +241,7 @@ def linea_mascara(tam, coords, X0, Y1, m_px, ancho, suave=2):
     return np.asarray(m.resize((W, H), Image.BOX), np.float32) / 255
 
 
-def agua(tam, D, X0, Y1, m_px, u, grosor=1.0, suave=2):
+def agua(tam, D, X0, Y1, m_px, u, grosor=1.0, suave=2, ancho_min=0.0):
     """Máscara (0..1) de ríos y lagos sobre una imagen de tamaño `tam` cuya esquina superior izquierda es (X0, Y1) en UTM.
     Se dibuja `suave` veces más grande y se reduce, para que los bordes salgan con antialias."""
     import shapely
@@ -251,7 +253,7 @@ def agua(tam, D, X0, Y1, m_px, u, grosor=1.0, suave=2):
             dr.polygon(xy(g.exterior.coords), fill=255)
             for i in g.interiors: dr.polygon(xy(i.coords), fill=0)
     for c, q, a in sorted(D["rios"], key=lambda t: t[1]):                     # de menor a mayor caudal: los grandes quedan encima
-        w, al = _ancho(D, q, u, grosor)
+        w, al = _ancho(D, q, u, grosor); w = max(float(w), ancho_min)
         pts = xy(hidro.chaikin(c, 2))
         dr.line(pts, fill=int(255 * al), width=max(1, int(round(w * s))), joint="curve")
         if w * s > 3:                                                         # extremos redondeados (que los tramos empalmen sin cortes)
@@ -260,13 +262,13 @@ def agua(tam, D, X0, Y1, m_px, u, grosor=1.0, suave=2):
     return np.asarray(m.resize((W, H), Image.BOX), np.float32) / 255
 
 
-def textura(D, lado, paleta="milos", escala="pais", azimut=315, exag=1.0, fuerza=1.0, grosor=1.0, extender=0, resaltar=True):
+def textura(D, lado, paleta="milos", escala="pais", azimut=315, exag=1.0, fuerza=1.0, grosor=1.0, extender=0, resaltar=True, ancho_min=0.0):
     """Mapa (RGBA) de la provincia a `lado` px: relieve sombreado + ríos y lagos. extender > 0: los colores siguen `extender` px fuera
     del límite (paredes del 3D). Devuelve (imagen, m/px)."""
     z, frac, cs = _a_tamano(D, lado)
     rgb = colorear(z, cs, D["limites"], paleta, escala, azimut, exag, fuerza)
     if D["rios"] or D["lagos"]:
-        a = agua((z.shape[1], z.shape[0]), D, D["R"]["X0"], D["R"]["Y1"], cs, max(z.shape) / 4000.0, grosor)
+        a = agua((z.shape[1], z.shape[0]), D, D["R"]["X0"], D["R"]["Y1"], cs, max(z.shape) / 4000.0, grosor, ancho_min=ancho_min)
         if extender: a = a * np.clip((frac - 0.35) / 0.3, 0, 1)                 # las paredes del 3D sin rayas azules de los ríos de frontera
         a = a[..., None]
         rgb = rgb * (1 - a) + np.array(AGUA, np.float32) * a
@@ -371,7 +373,7 @@ def dibujar_perfil(D, ancho_px, alto_px, fondo=None, transparente=True):
     ax.grid(axis="y", color=sua, alpha=0.25, lw=0.6 * S)
     nom = D.get("nombre_principal")
     pend = (zc[0] - zc[-1]) / max(1e-6, km[-1] * 1000) * 100
-    fig.text(0.10, 0.95, "Perfil longitudinal del río principal" + (f": {nom}" if nom else ""), fontproperties=fb, fontsize=30 * S, color=tin, va="top")
+    fig.text(0.10, 0.95, "Perfil longitudinal " + nr.titulo(nom), fontproperties=fb, fontsize=30 * S, color=tin, va="top")
     fig.text(0.10, 0.86, f"{km[-1]:.1f} km dentro de la provincia · de {zc[0]:,.0f} a {zc[-1]:,.0f} m · pendiente media {pend:.1f} %".replace(",", " "),
              fontproperties=fr, fontsize=20 * S, color=sua, va="top")
     buf = io.BytesIO()
@@ -431,7 +433,9 @@ def mapa_3d(D, trabajo, paleta="milos", escala="pais", azimut=315, exag=1.0, gro
     hz = np.where(dentro, z, base); hz = ((hz - base) * ex).astype(np.float32)
     np.save(f"{carp}/height.npy", hz)
     ext = max(2, int(round(2.5 * max(csx, csy) / (Lm / lado_textura))))
-    tex, cs_t = textura(D, lado_textura, paleta, escala, azimut, exag, 0.45, grosor, extender=ext, resaltar=resaltar)
+    # en el render la textura se reduce (lado_textura -> ~ancho px): que ningún arroyo quede por debajo de ~1.3 px del render
+    tex, cs_t = textura(D, lado_textura, paleta, escala, azimut, exag, 0.45, grosor, extender=ext, resaltar=resaltar,
+                        ancho_min=1.3 * lado_textura / max(1, ancho) * grosor)
     tex.save(f"{carp}/color.png")
     hm, wm = hz.shape; sp, cp = math.sin(math.radians(phi)), math.cos(math.radians(phi))
     zona = ndi.binary_dilation(dentro, iterations=2)
@@ -508,7 +512,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
             azimut=315, exag=1.0, grosor=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False, lado=4000, ancho=1800,
             muestras=16, gpu=False, blender=None, factor=1.0, phi=70, luz="sol", carpeta="salidas_hidro", trabajo="trabajo_hidro", exportar=True,
             progreso=None, mostrar=True, pueblos=0, picos=0, montanas=0, carpeta_datos="datos_capas", red_densa=None, orden_min=1,
-            perfil=True, resaltar=True):
+            perfil=True, resaltar=True, nombre_rio=None):
     """Genera el mapa hidrológico de la provincia y devuelve [imagen, GeoTIFF del DEM recortado, GeoPackage de ríos y lagos].
     tipo: "2d" (rápido, sin Blender) o "3d" (Blender/Cycles). dem: "terrarium" (AWS, como Milos), "cop30", "gem15" o GeoTIFF propios.
     rios: "hydrorivers" (HydroSHEDS; si no responde, se usa "dem"), "dem" (red derivada del relieve) o None. lagos: "hydrolakes", "osm" o None.
@@ -521,7 +525,8 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
     P = progreso or (lambda f, t="": None)
     autor = autor or rl.AUTOR
     os.makedirs(carpeta, exist_ok=True)
-    D = preparar(provincia, dem, res, rios, lagos, min_cuenca, trabajo, P, red_densa, orden_min, principal=bool(perfil or resaltar))
+    D = preparar(provincia, dem, res, rios, lagos, min_cuenca, trabajo, P, red_densa, orden_min, principal=bool(perfil or resaltar),
+                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio)
     hay = bool(pueblos or picos or montanas)
     fnt = lambda negrita, px: fuente("Medium" if negrita else "Regular", px)
     extras = ["poblados y cimas: GeoNames"] if hay else []
@@ -592,9 +597,11 @@ if __name__ == "__main__":
     ap.add_argument("--muestras", type=int, default=16); ap.add_argument("--factor", type=float, default=1.0); ap.add_argument("--phi", type=float, default=70)
     ap.add_argument("--luz", default="sol", choices=["sol", "hdri"])
     ap.add_argument("--red-densa"); ap.add_argument("--orden-min", type=int, default=1); ap.add_argument("--sin-perfil", action="store_true")
+    ap.add_argument("--nombre-rio", help="nombre del río principal para el título del perfil (vacío: automático)")
     ap.add_argument("--pueblos", type=int, default=0); ap.add_argument("--picos", type=int, default=0); ap.add_argument("--montanas", type=int, default=0)
     a = ap.parse_args()
     generar(a.provincia, a.tipo, a.dem, rios=None if a.rios == "no" else a.rios, lagos=None if a.lagos == "no" else a.lagos, min_cuenca=a.min_cuenca,
             paleta=a.paleta, escala=a.escala, azimut=a.azimut, exag=a.exag, grosor=a.grosor, fondo=a.fondo, leyenda=a.leyenda, lado=a.lado,
             ancho=a.ancho, muestras=a.muestras, gpu=a.gpu, blender=a.blender, factor=a.factor, phi=a.phi, luz=a.luz, mostrar=False,
-            pueblos=a.pueblos, picos=a.picos, montanas=a.montanas, red_densa=a.red_densa, orden_min=a.orden_min, perfil=not a.sin_perfil)
+            pueblos=a.pueblos, picos=a.picos, montanas=a.montanas, red_densa=a.red_densa, orden_min=a.orden_min, perfil=not a.sin_perfil,
+            nombre_rio=a.nombre_rio)
