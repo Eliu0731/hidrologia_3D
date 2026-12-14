@@ -399,7 +399,7 @@ def _textos(D, titulo, nombre, autor, extras=()):
     nombre = (rl.bonito(D["provincia"]).upper() if nombre is None else nombre)
     datos = []
     if D["fuente_rios"]: datos.append(hidro.CREDITOS[D["fuente_rios"]])
-    if D["fuente_lagos"]: datos.append(hidro.CREDITOS[D["fuente_lagos"]])
+    if D["fuente_lagos"] and D["lagos"]: datos.append(hidro.CREDITOS[D["fuente_lagos"]])
     datos.append("relieve: " + rl.nombre_dem(D["dem"])); datos += list(extras); datos.append(f"límite: {rl.FUENTE_LIMITE}")
     pie = " | ".join([a for a in (autor, rl.INSPIRACION) if a]) + "\nDatos: " + "; ".join(datos)
     return titulo, nombre, pie
@@ -553,6 +553,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
         u_ley = D["R"]["RES"] * max(D["R"]["W"], D["R"]["H"]) / (4000.0 * m_px)          # grosor de los ríos en px del render
         sal = os.path.join(carpeta, f"hidro_{D['nombre']}_3d.jpg")
     P(0.90, "Componiendo título y créditos…")
+    if not os.path.exists(os.path.join(carpeta_datos, "DO.txt")): extras = []       # GeoNames no se pudo bajar: no se acredita
     t, n, pie = _textos(D, titulo, nombre, autor, extras)
     ley = None
     if leyenda and D["rios"]:
