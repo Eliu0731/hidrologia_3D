@@ -20,7 +20,9 @@ Hay dos tipos de mapa:
 ## Datos
 - **Red densa propia** (recomendada): cualquier capa de líneas de ríos (GeoPackage, shapefile en zip o GeoJSON), por ejemplo la que sale de QGIS, SAGA o GRASS sobre un DEM. En el panel se pega su **enlace de Google Drive** (compartido como «Cualquier persona con el enlace»; se baja una vez por sesión con `gdown`) o, con Drive montado, su ruta. `red_densa.py`:
   - une los extremos de los tramos (tolerancia 1 m) y toma el sentido del agua del sentido de las líneas; si no es coherente, lo saca del relieve (en cada red conectada el agua sale por el extremo más bajo);
+  - completa los **tramos rotos**: un tramo suelto cuyo extremo queda a pocos metros de otro río y apunta hacia él se une a ese río con un segmento recto (en el panel, «Tramos rotos»: no tocar la red, o huecos de hasta 25, 75 o 150 m; 75 m por defecto). Los extremos que miran hacia otro lado no se tocan, para no inventar uniones;
   - calcula el **orden de Strahler** sobre la red **completa**, no sobre el recorte de la provincia, para que un río que llega de otra provincia traiga su orden real; lo guarda en caché con los km aguas arriba de cada tramo;
+  - al recortar la red con la provincia o la cuenca, un río que **sale un momento** de la zona (hasta 1,5 km) y vuelve a entrar se dibuja pegado al borde, para que no quede cortado en pedazos;
   - elige el **río principal** de la provincia: el recorrido más largo **dentro** de la provincia siguiendo el agua (así no gana un río que solo hace de frontera);
   - su **nombre** sale de la propia red (si trae un campo de nombre), de OpenStreetMap (el cauce con nombre que más lo acompaña) o de GeoNames (el cauce marcado más aguas abajo junto a él), y va en el título del perfil: «Perfil longitudinal del río Ocoa». Si no se encuentra, dice «del río principal»; en el panel puedes escribirlo a mano en «Río principal»;
   - la **naciente** del río principal se marca con un círculo azul y su **altura**: «Río Yuna · nace a 1 076 m» (si entra desde otra provincia dice «entra a … m»). Desde Python, `nacientes=3` marca también las de sus grandes afluentes;
@@ -47,7 +49,7 @@ Junto a cada mapa se escriben dos archivos:
 
 En el panel se elige:
 - la **zona**: una provincia (las 32) o una **cuenca completa** de tu archivo de cuencas (pega su enlace y pulsa «Cargar cuencas»), el tipo (3D o 2D), el relieve y la calidad;
-- el **agua**: fuente de los ríos (red densa con su enlace o ruta y el orden mínimo a dibujar; HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo, su nombre (vacío = automático) y la leyenda;
+- el **agua**: fuente de los ríos (red densa con su enlace o ruta, el orden mínimo a dibujar y cuánto completar los tramos rotos; HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo, su nombre (vacío = automático) y la leyenda;
 - el **relieve**: paleta, escala de color (del país o de la provincia), sombreado y dirección de la luz;
 - en el 3D: exageración, inclinación de la cámara y luz (sol o HDRI);
 - el **fondo**, título, nombre, elaboración y las **capas**: pueblos, picos, montañas y ríos.
