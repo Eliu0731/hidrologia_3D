@@ -1,0 +1,12 @@
+numpy
+scipy
+pillow
+shapely>=2
+pyproj
+rasterio
+pyogrio
+httpx
+matplotlib
+ipywidgets
+# solo para regenerar la red de ríos derivada del relieve (python hidro.py):
+# pysheds

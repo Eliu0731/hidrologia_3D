@@ -1,4 +1,4 @@
-"""Datos de los mapas de relieve estilo Tanaka: límite de la provincia (IGN), rejilla UTM, modelo de elevación (Copernicus GLO-30, GEM-15
+"""Datos del relieve (compartido con masterrelieve3d; aquí lo usan los mapas hidrológicos): límite de la provincia (IGN), rejilla UTM, modelo de elevación (Copernicus GLO-30, GEM-15
 o Terrarium), paletas hipsométricas, intervalos de las curvas y exportación (GeoTIFF del DEM recortado + curvas en GeoPackage).
 
     import relieve as rl
@@ -18,9 +18,9 @@ EPSG = 32619
 AUTOR = "@elisaurysuárez"              # autor de los créditos si no se pasa otro (relieve.AUTOR = "...")
 FUENTE_LIMITE = "IGN"
 INSPIRACION = "Inspirado en Milos Popovic"
-NOMBRES_DEM = {"cop30": "Copernicus GLO-30", "gem15": "GEM-15 © Google (CC BY 4.0)", "terrarium": "AWS Terrain Tiles (SRTM)"}
+NOMBRES_DEM = {"cop30": "Copernicus GLO-30", "gem15": "GEM-15 © Google (CC BY 4.0)", "terrarium": "AWS Terrarium (SRTM)"}
 RES_DEM = {"cop30": 30, "gem15": 15, "terrarium": 20}
-UA = {"User-Agent": "masterrelieve3d/1.0"}
+UA = {"User-Agent": "hidrologia_3d/1.0"}
 
 
 # ---------------------------------------------------------------- paletas (tidyterra / cpt-city)
@@ -192,7 +192,7 @@ def _terrarium(bb, z=13):
     return mos, from_origin(x0 * 256 * res - c / 2, c / 2 - y0 * 256 * res, res, res)
 
 
-def dem(R, fuente="cop30", trabajo="trabajo_relieve", nombre="prov", progreso=None):
+def dem(R, fuente="terrarium", trabajo="trabajo_hidro", nombre="prov", progreso=None):
     """Alturas (m) en la rejilla R. fuente: "cop30" (Copernicus GLO-30, defecto), "gem15" (Google, 15 m), "terrarium" (AWS/SRTM)
     o GeoTIFF propios (cualquier CRS) separados por ";". Se guarda en caché en `trabajo`."""
     import httpx, rasterio

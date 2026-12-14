@@ -1,1 +1,62 @@
-# hidrologia_3D
+# Mapas hidrológicos por provincia – República Dominicana
+
+[![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Eliu0731/hidrologia_3D/blob/main/hidrologia_3d_colab.ipynb)
+
+Mapas por provincia de los **ríos, lagos y el relieve** de la República Dominicana. Cada río se dibuja con un **grosor que sigue su caudal medio**, sobre un relieve sombreado en tintas hipsométricas (verde → ocre → marrón → gris claro), con los lagos y embalses en azul oscuro. Los límites son los oficiales del IGN. Sigue el mismo diseño de trabajo que [masterrelieve3d](https://github.com/Eliu0731/masterrelieve3d) y [3dCobertura](https://github.com/Eliu0731/3dCobertura): un cuaderno de Colab con un panel, Blender en GPU y créditos con el autor.
+
+Es una réplica en Python de los «Hydrologic map» de Milos Popovic ([3d-river-maps](https://github.com/milos-agathon/3d-river-maps)), escritos en R con HydroSHEDS, `elevatr` y `rayshader`.
+
+Composición, como la de Milos:
+- **Título** arriba a la izquierda: «Mapa hidrológico» y el nombre de la provincia en mayúsculas.
+- **Créditos** abajo a la izquierda: autor e inspiración, y en otra línea las fuentes de datos.
+- **Leyenda de caudal** opcional abajo a la derecha.
+- Fondo crema por defecto.
+
+Hay dos tipos de mapa:
+- **3D con Blender** (`mapa_hidro.mapa_3d`): el mapa 2D se usa como textura de una malla del relieve y se renderiza con Cycles, con cámara ortográfica inclinada (70° por defecto), exageración automática ajustable y luz de **sol** o el **HDRI «Photo Studio Loft Hall»** de Poly Haven (CC0), el mismo que usa Milos.
+- **2D rápido** (`mapa_hidro.generar(..., tipo="2d")`): en segundos y sin GPU.
+
+## Datos
+- **Ríos**: [HydroSHEDS HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers). El grosor sigue `DIS_AV_CMS` (caudal medio, m³/s) en escala logarítmica de 0,03 a 100 m³/s. Se descarga la primera vez (≈1 GB, una vez por sesión) y se recorta a La Española en `trabajo_hidro/`.
+  - Si el servidor de HydroSHEDS no responde, el mapa usa la **red derivada del relieve** que trae el repositorio (`datos/rios_dem_espanola.gpkg`). Se calculó con `pysheds` sobre SRTM a 90 m (cuencas ≥ 2 km², sin el mar ni el fondo del lago Enriquillo), con un caudal estimado de 0,02 m³/s por km² de cuenca. Los créditos dicen cuál se usó.
+- **Lagos**: [HydroSHEDS HydroLAKES v1.0](https://www.hydrosheds.org/products/hydrolakes), u OpenStreetMap (embalses y lagunas de 5 ha o más) como alternativa.
+- **Relieve**: AWS Terrarium (SRTM, como Milos) por defecto; también Copernicus GLO-30 y GEM-15.
+- **Límites**: IGN (`provincias.gpkg`).
+- **Capas opcionales**: pueblos, picos y montañas de GeoNames (`capas_geo.py`, el mismo módulo de zonasdevida). Se descargan una vez por provincia en `datos_capas/`. Si una capa no se puede descargar, el mapa sale sin ella.
+
+Junto a cada mapa se escriben dos archivos:
+- el **DEM recortado** en **GeoTIFF** (`_dem.tif`, EPSG:32619);
+- los **ríos y lagos** del mapa en **GeoPackage** (`_agua.gpkg`, capa `rios` con `caudal_m3s` y `cuenca_km2`, capa `lagos` con `area_km2`).
+
+## Uso
+**Colab:** abre `hidrologia_3d_colab.ipynb` con el botón de arriba y ejecuta las celdas **1 a 3** en orden:
+1. Instalar.
+2. Cargar el paquete (clona este repositorio).
+3. **Panel para generar mapas** (`panel_hidro.mostrar()`), con su barra de progreso.
+
+En el panel se elige:
+- la provincia (las 32), el tipo (3D o 2D), el relieve y la calidad;
+- el **agua**: fuente de los ríos, densidad (todos los tramos o solo los de cuencas grandes), grosor, lagos y leyenda de caudal;
+- el **relieve**: paleta, escala de color (del país o de la provincia), sombreado y dirección de la luz;
+- en el 3D: exageración, inclinación de la cámara y luz (sol o HDRI);
+- el **fondo**, título, nombre, elaboración y las **capas**: pueblos, picos, montañas y ríos.
+
+No hace falta ninguna cuenta.
+
+El 3D usa **siempre la GPU** cuando la sesión la tiene, y por eso el cuaderno se abre con **GPU T4**. Blender prueba OptiX y luego CUDA. Si la sesión no tiene GPU, el 3D se detiene antes de instalar Blender y explica cómo cambiar a T4 (Entorno de ejecución → Cambiar tipo de entorno → GPU T4). Para seguir por CPU a propósito, marca «Permitir CPU». El 2D no necesita GPU.
+
+**Python:**
+```python
+import mapa_hidro as mh
+mh.generar("Peravia", tipo="2d", leyenda=True)                    # devuelve [imagen, _dem.tif, _agua.gpkg]
+mh.generar("Peravia", tipo="3d", blender=mh.instalar_blender(), gpu=True, ancho=3000, muestras=32,
+           rios="hydrorivers", lagos="hydrolakes", min_cuenca=25, grosor=1.0, paleta="milos", pueblos=6, picos=4)
+```
+
+Línea de comandos: `python mapa_hidro.py "San José de Ocoa" --tipo 2d --leyenda`.
+
+Para volver a calcular la red derivada del relieve: `pip install pysheds` y `python hidro.py`.
+
+## Créditos
+@elisaurysuárez | Inspirado en Milos Popovic.
+Datos: HydroSHEDS (Lehner y Grill, 2013; Messager et al., 2016), AWS Terrain Tiles (SRTM), IGN, GeoNames, OpenStreetMap. HDRI: Poly Haven (CC0).
