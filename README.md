@@ -29,6 +29,7 @@ Hay dos tipos de mapa:
   - Si el servidor de HydroSHEDS no responde, el mapa usa la **red derivada del relieve** que trae el repositorio (`datos/rios_dem_espanola.gpkg`). Se calculó con `pysheds` sobre SRTM a 90 m (cuencas ≥ 2 km², sin el mar ni el fondo del lago Enriquillo), con un caudal estimado de 0,02 m³/s por km² de cuenca. Los créditos dicen cuál se usó.
 - **Lagos**: [HydroSHEDS HydroLAKES v1.0](https://www.hydrosheds.org/products/hydrolakes), u OpenStreetMap (embalses y lagunas de 5 ha o más) como alternativa.
 - **Relieve**: AWS Terrarium (SRTM, como Milos) por defecto; también Copernicus GLO-30 y GEM-15.
+- **Texturas del relieve** (2D y 3D): tintas hipsométricas con sombra suave (como Milos), tintas con sombreado fino, estilo suizo, sombreado gris clásico, pendientes, mapa antiguo en sepia y relieve blanco (maqueta de yeso). La paleta de colores se elige en las dos primeras.
 - **Límites**: IGN (`provincias.gpkg`).
 - **Capas opcionales**: pueblos, picos y montañas de GeoNames (`capas_geo.py`, el mismo módulo de zonasdevida). Se descargan una vez por provincia en `datos_capas/`. Si una capa no se puede descargar, el mapa sale sin ella.
 

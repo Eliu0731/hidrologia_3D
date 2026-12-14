@@ -210,19 +210,58 @@ def sombreado(z, cs, azimut=315, altura=45, exag=1.5):
     return tot / peso / math.sin(math.radians(altura))
 
 
-def colorear(z, cs, limites, paleta="milos", escala="pais", azimut=315, exag=1.0, fuerza=1.0):
-    """RGB (float 0..255) del relieve: tinta según la altura (potencia 0.7, para que se note el paso de la llanura a las lomas) por el
-    sombreado, con las sombras algo azuladas y las laderas al sol un poco más claras, como el mapa de Milos. fuerza: 0 = sin sombreado."""
+TEXTURAS = {"milos": "Tintas hipsométricas y sombra suave (como Milos)",
+            "detalle": "Tintas hipsométricas con sombreado fino (más detalle)",
+            "suizo": "Estilo suizo (tonos claros, sombras azuladas, laderas al sol doradas)",
+            "sombreado": "Sombreado gris clásico",
+            "pendiente": "Pendientes (más oscuro cuanto más empinado)",
+            "sepia": "Mapa antiguo en sepia",
+            "nieve": "Relieve blanco (maqueta de yeso)"}
+
+
+def _rampa(t, puntos):
+    """Color (float 0..255) a lo largo de t (0..1) entre los puntos [(t, (r, g, b)), …]."""
+    xs = np.array([p[0] for p in puntos]); cs = np.array([p[1] for p in puntos], np.float32)
+    return np.stack([np.interp(t, xs, cs[:, k]) for k in range(3)], -1).astype(np.float32)
+
+
+def colorear(z, cs, limites, paleta="milos", escala="pais", azimut=315, exag=1.0, fuerza=1.0, estilo="milos"):
+    """RGB (float 0..255) del relieve según la textura `estilo` (ver TEXTURAS). En «milos»: tinta según la altura (potencia 0.7, para
+    que se note el paso de la llanura a las lomas) por el sombreado, con las sombras algo azuladas y las laderas al sol un poco más
+    claras, como el mapa de Milos. La paleta solo cuenta en «milos» y «detalle». fuerza: 0 = sin sombreado."""
     lo, hi = limites
     if escala == "provincia": t = np.clip((z - lo) / max(50.0, hi - lo), 0, 1)
     else: t = np.clip(z / ALTURA_PAIS, 0, 1)
     t = t ** 0.7
-    L = lut(paleta); col = L[np.round(t * (len(L) - 1)).astype(np.int32)]
-    s = sombreado(ndi.gaussian_filter(z, max(0.7, 45.0 / cs)), cs, azimut, 45, exag)      # suavizado ~45 m: luz suave, como la de Milos
+    suave = {"detalle": 12.0, "sombreado": 25.0, "nieve": 20.0}.get(estilo, 45.0)      # metros de suavizado de la luz
+    s = sombreado(ndi.gaussian_filter(z, max(0.7, suave / cs)), cs, azimut, 45, exag * (1.4 if estilo == "detalle" else 1.0))
     # textura fina del relieve (lo que la luz no marca): z menos su media local, como una oclusión ambiental suave
     oc = z - ndi.gaussian_filter(z, max(2.0, 120.0 / cs)); oc = np.clip(oc / max(1.0, np.percentile(np.abs(oc), 98)), -1, 1)
-    s = 1 + fuerza * ((s - 1) + 0.18 * oc)
+    s = 1 + fuerza * ((s - 1) + (0.35 if estilo == "detalle" else 0.18) * oc)
     sombra = np.clip(1 - s, 0, 1)[..., None]; luz = np.clip(s - 1, 0, 1)[..., None]
+    if estilo == "suizo":                                   # Imhof: llanuras verde gris, alturas claras; sombra azul gris, sol dorado
+        col = _rampa(t, [(0, (190, 204, 178)), (0.35, (214, 220, 190)), (0.7, (234, 230, 208)), (1, (250, 248, 240))])
+        out = col * (1 - sombra) + np.array([96, 112, 140], np.float32) * sombra * 0.95 + col * sombra * 0.05
+        return np.clip(out + (np.array([255, 236, 190], np.float32) - out) * 0.45 * luz, 0, 255)
+    if estilo in ("sombreado", "nieve"):
+        base = np.array([214, 214, 210] if estilo == "sombreado" else [246, 245, 241], np.float32)
+        col = np.broadcast_to(base, z.shape + (3,)).astype(np.float32)
+        out = col * (1 - (0.80 if estilo == "sombreado" else 0.55) * sombra)
+        if estilo == "nieve": out = out * (1 - sombra + sombra * np.array([0.90, 0.94, 1.04], np.float32))
+        return np.clip(out + (255 - out) * 0.35 * luz, 0, 255)
+    if estilo == "pendiente":
+        gy, gx = np.gradient(ndi.gaussian_filter(z, max(0.7, 30.0 / cs)), cs)
+        p = np.clip(np.degrees(np.arctan(np.hypot(gx, gy))) / 40.0, 0, 1)
+        col = _rampa(p, [(0, (244, 241, 228)), (0.25, (226, 214, 170)), (0.5, (205, 160, 104)), (0.75, (168, 98, 62)), (1, (110, 52, 40))])
+        out = col * (1 - 0.45 * sombra)
+        return np.clip(out + (255 - out) * 0.15 * luz, 0, 255)
+    if estilo == "sepia":
+        col = _rampa(t, [(0, (236, 222, 190)), (0.5, (214, 190, 146)), (1, (176, 140, 98))])
+        out = col * (1 - 0.70 * sombra) * (1 - sombra + sombra * np.array([0.92, 0.86, 0.78], np.float32))
+        out = out + (np.array([250, 240, 214], np.float32) - out) * 0.30 * luz
+        grano = ndi.gaussian_filter(np.random.default_rng(7).normal(0, 1, z.shape).astype(np.float32), 0.8)  # grano del papel
+        return np.clip(out * (1 + 0.025 * grano[..., None]), 0, 255)
+    L = lut(paleta); col = L[np.round(t * (len(L) - 1)).astype(np.int32)]
     tinte = np.array([0.86, 0.92, 1.05], np.float32)
     out = col * (1 - 0.62 * sombra) * (1 - sombra + sombra * tinte)
     out = out + (255 - out) * 0.22 * luz
@@ -281,11 +320,12 @@ def agua(tam, D, X0, Y1, m_px, u, grosor=1.0, suave=2, ancho_min=0.0):
     return np.asarray(m.resize((W, H), Image.BOX), np.float32) / 255
 
 
-def textura(D, lado, paleta="milos", escala="pais", azimut=315, exag=1.0, fuerza=1.0, grosor=1.0, extender=0, resaltar=True, ancho_min=0.0):
+def textura(D, lado, paleta="milos", escala="pais", azimut=315, exag=1.0, fuerza=1.0, grosor=1.0, extender=0, resaltar=True, ancho_min=0.0,
+            estilo="milos"):
     """Mapa (RGBA) de la provincia a `lado` px: relieve sombreado + ríos y lagos. extender > 0: los colores siguen `extender` px fuera
     del límite (paredes del 3D). Devuelve (imagen, m/px)."""
     z, frac, cs = _a_tamano(D, lado)
-    rgb = colorear(z, cs, D["limites"], paleta, escala, azimut, exag, fuerza)
+    rgb = colorear(z, cs, D["limites"], paleta, escala, azimut, exag, fuerza, estilo)
     if D["rios"] or D["lagos"]:
         a = agua((z.shape[1], z.shape[0]), D, D["R"]["X0"], D["R"]["Y1"], cs, max(z.shape) / 4000.0, grosor, ancho_min=ancho_min)
         if extender: a = a * np.clip((frac - 0.35) / 0.3, 0, 1)                 # las paredes del 3D sin rayas azules de los ríos de frontera
@@ -474,7 +514,7 @@ def _malla(D, max_vertices=None):
 
 
 def mapa_3d(D, trabajo, paleta="milos", escala="pais", azimut=315, exag=1.0, grosor=1.0, lado_textura=4000, ancho=1800, muestras=16, gpu=False,
-            blender=None, factor=1.0, phi=70, luz="sol", hdri=None, hdri_fuerza=1.2, render_existente=None, resaltar=True):
+            blender=None, factor=1.0, phi=70, luz="sol", hdri=None, hdri_fuerza=1.2, render_existente=None, resaltar=True, estilo="milos"):
     """Render de Blender (Cycles) del relieve con los ríos y lagos pegados como textura (como plot_3d + render_highquality de rayshader en
     3d-river-maps de Milos). La textura lleva un sombreado suave (la luz de Blender pone el resto). factor: multiplica la exageración
     automática; phi: inclinación de la cámara (90 = cenital); luz: "sol" (desde el azimut) o "hdri" (estudio de Poly Haven, como Milos).
@@ -490,7 +530,7 @@ def mapa_3d(D, trabajo, paleta="milos", escala="pais", azimut=315, exag=1.0, gro
     ext = max(2, int(round(2.5 * max(csx, csy) / (Lm / lado_textura))))
     # en el render la textura se reduce (lado_textura -> ~ancho px): que ningún arroyo quede por debajo de ~1.3 px del render
     tex, cs_t = textura(D, lado_textura, paleta, escala, azimut, exag, 0.45, grosor, extender=ext, resaltar=resaltar,
-                        ancho_min=1.3 * lado_textura / max(1, ancho) * grosor)
+                        ancho_min=1.3 * lado_textura / max(1, ancho) * grosor, estilo=estilo)
     tex.save(f"{carp}/color.png")
     hm, wm = hz.shape; sp, cp = math.sin(math.radians(phi)), math.cos(math.radians(phi))
     zona = ndi.binary_dilation(dentro, iterations=2)
@@ -575,11 +615,11 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
             azimut=315, exag=1.0, grosor=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False, lado=4000, ancho=1800,
             muestras=16, gpu=False, blender=None, factor=1.0, phi=70, luz="sol", carpeta="salidas_hidro", trabajo="trabajo_hidro", exportar=True,
             progreso=None, mostrar=True, pueblos=0, picos=0, montanas=0, carpeta_datos="datos_capas", red_densa=None, orden_min=1,
-            perfil=True, resaltar=True, nombre_rio=None, nacientes=1):
+            perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos"):
     """Genera el mapa hidrológico de la provincia y devuelve [imagen, GeoTIFF del DEM recortado, GeoPackage de ríos y lagos].
     tipo: "2d" (rápido, sin Blender) o "3d" (Blender/Cycles). dem: "terrarium" (AWS, como Milos), "cop30", "gem15" o GeoTIFF propios.
     rios: "hydrorivers" (HydroSHEDS; si no responde, se usa "dem"), "dem" (red derivada del relieve) o None. lagos: "hydrolakes", "osm" o None.
-    min_cuenca: km² mínimos de cuenca de un tramo para dibujarlo (None: todos; HydroRIVERS empieza en 10 km² y la red del relieve en 2 km²). paleta: ver PALETAS. escala: "pais"
+    min_cuenca: km² mínimos de cuenca de un tramo para dibujarlo (None: todos; HydroRIVERS empieza en 10 km² y la red del relieve en 2 km²). paleta: ver PALETAS (solo en las texturas «milos» y «detalle»). estilo: textura del relieve, ver TEXTURAS. escala: "pais"
     (misma tinta para la misma altura en todas las provincias) o "provincia" (de su mínimo a su máximo). exag: exageración del sombreado.
     grosor: multiplica el grosor de los ríos. titulo / nombre: las dos líneas del título («Mapa hidrológico» y la provincia).
     Solo 3D: factor (exageración del relieve), phi (inclinación de la cámara), luz ("sol" o "hdri"). Capas: pueblos, picos, montanas (cuántos).
@@ -595,7 +635,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
     extras = ["poblados y cimas: GeoNames"] if hay else []
     if tipo == "2d":
         P(0.45, "Sombreando el relieve y dibujando ríos y lagos…")
-        mapa, m_px = textura(D, lado, paleta, escala, azimut, exag, 1.0, grosor, resaltar=resaltar)
+        mapa, m_px = textura(D, lado, paleta, escala, azimut, exag, 1.0, grosor, resaltar=resaltar, estilo=estilo)
         encima = None
         if hay:
             P(0.80, "Dibujando pueblos, picos y montañas…")
@@ -611,7 +651,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
         P(0.45, "Preparando la textura y renderizando con Blender (GPU)…" if gpu else "Preparando la textura y renderizando con Blender…")
         lt = max(lado, 2 * ancho)
         mapa, m_px, proyectar = mapa_3d(D, trabajo, paleta, escala, azimut, exag, grosor, lado_textura=lt, ancho=ancho, muestras=muestras,
-                                        gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz, resaltar=resaltar)
+                                        gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz, resaltar=resaltar, estilo=estilo)
         encima = None
         if hay:
             P(0.85, "Dibujando pueblos, picos y montañas sobre el render…")
@@ -668,6 +708,7 @@ if __name__ == "__main__":
     ap.add_argument("--muestras", type=int, default=16); ap.add_argument("--factor", type=float, default=1.0); ap.add_argument("--phi", type=float, default=70)
     ap.add_argument("--luz", default="sol", choices=["sol", "hdri"])
     ap.add_argument("--red-densa"); ap.add_argument("--orden-min", type=int, default=1); ap.add_argument("--sin-perfil", action="store_true")
+    ap.add_argument("--textura", default="milos", choices=list(TEXTURAS), help="textura del relieve")
     ap.add_argument("--nacientes", type=int, default=1, help="cuántos ríos principales llevan su naciente y altura (0: ninguno)")
     ap.add_argument("--nombre-rio", help="nombre del río principal para el título del perfil (vacío: automático)")
     ap.add_argument("--pueblos", type=int, default=0); ap.add_argument("--picos", type=int, default=0); ap.add_argument("--montanas", type=int, default=0)
@@ -676,4 +717,4 @@ if __name__ == "__main__":
             paleta=a.paleta, escala=a.escala, azimut=a.azimut, exag=a.exag, grosor=a.grosor, fondo=a.fondo, leyenda=a.leyenda, lado=a.lado,
             ancho=a.ancho, muestras=a.muestras, gpu=a.gpu, blender=a.blender, factor=a.factor, phi=a.phi, luz=a.luz, mostrar=False,
             pueblos=a.pueblos, picos=a.picos, montanas=a.montanas, red_densa=a.red_densa, orden_min=a.orden_min, perfil=not a.sin_perfil,
-            nombre_rio=a.nombre_rio, nacientes=a.nacientes)
+            nombre_rio=a.nombre_rio, nacientes=a.nacientes, estilo=a.textura)

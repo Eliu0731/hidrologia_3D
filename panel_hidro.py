@@ -40,7 +40,7 @@ MSG_SIN_GPU = ("Esta sesión de Colab no tiene GPU y el mapa 3D usa Blender, que
 def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, grosor=1.0,
                 paleta="milos", escala="pais", azimut=315, exag=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
-                carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1):
+                carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos"):
     """Genera UN mapa y devuelve [imagen, GeoTIFF del DEM, GeoPackage de ríos y lagos]. tipo: "3d" (Blender) o "2d" (rápido).
     gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_hidro as mh
@@ -51,7 +51,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydro
                       ancho=ancho or 1800, muestras=muestras or 16, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
                       carpeta=carpeta, trabajo=trabajo, progreso=progreso, mostrar=False, pueblos=pueblos, picos=picos, montanas=montanas,
                       carpeta_datos=carpeta_datos, red_densa=red_densa, orden_min=orden_min, perfil=perfil, resaltar=resaltar,
-                      nombre_rio=nombre_rio, nacientes=nacientes)
+                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo)
 
 
 def mostrar(carpeta="salidas_hidro"):
@@ -101,13 +101,15 @@ def mostrar(carpeta="salidas_hidro"):
                       "principal es el de recorrido más largo dentro de la provincia; su perfil sale bajo el mapa y aparte en PNG y CSV.</span>")
     caja_agua = W.VBox([titulo_caja("Agua"), dd_rios, caja_red, dd_dens, sl_gro, dd_lagos, W.HBox([cb_perfil, cb_resaltar]), t_rio, cb_nac, cb_ley, lbl_agua])
     # relieve
+    dd_tex = W.Dropdown(options=[(v, k) for k, v in mh.TEXTURAS.items()], value="milos", description="Textura", layout=ancho(), style=est)
     dd_pal = W.Dropdown(options=[(v, k) for k, v in mh.NOMBRES_PALETA.items()], value="milos", description="Paleta", layout=ancho(), style=est)
+    dd_tex.observe(lambda _: setattr(dd_pal.layout, "display", "" if dd_tex.value in ("milos", "detalle") else "none"), names="value")
     dd_esc = W.Dropdown(options=[("Del país (misma altura, mismo color)", "pais"), ("De la provincia (más contraste)", "provincia")],
                         value="pais", description="Escala de color", layout=ancho(), style=est)
     sl_exag = W.FloatSlider(value=1.0, min=0.25, max=3.0, step=0.25, description="Sombreado", readout_format=".2f", layout=ancho(), style=est)
     sl_az = W.IntSlider(value=315, min=0, max=355, step=5, description="Luz desde (°)", layout=ancho(), style=est)
     lbl_az = W.HTML("<span style='font:11px sans-serif;color:#777'>315 = noroeste (0 norte, 90 este, 180 sur, 270 oeste)</span>")
-    caja_rel = W.VBox([titulo_caja("Relieve"), dd_pal, dd_esc, sl_exag, sl_az, lbl_az])
+    caja_rel = W.VBox([titulo_caja("Relieve"), dd_tex, dd_pal, dd_esc, sl_exag, sl_az, lbl_az])
     # solo 3D
     sl_fac = W.FloatSlider(value=1.0, min=0.25, max=3.0, step=0.25, description="Exageración", readout_format=".2f", layout=ancho(), style=est)
     sl_phi = W.IntSlider(value=70, min=30, max=90, step=5, description="Cámara (°)", layout=ancho(), style=est)
@@ -187,7 +189,7 @@ def mostrar(carpeta="salidas_hidro"):
                                    pueblos=(n_pue.value if cb_pueblos.value else 0), picos=(n_pic.value if cb_picos.value else 0),
                                    montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
                                    red_densa=t_red.value.strip() or None, orden_min=dd_orden.value, perfil=cb_perfil.value, resaltar=cb_resaltar.value,
-                                   nombre_rio=t_rio.value.strip() or None, nacientes=(1 if cb_nac.value else 0))
+                                   nombre_rio=t_rio.value.strip() or None, nacientes=(1 if cb_nac.value else 0), estilo=dd_tex.value)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -217,7 +219,7 @@ def mostrar(carpeta="salidas_hidro"):
     return dict(provincia=dd_prov, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
                 agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
                           perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac),
-                relieve=dict(paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),
+                relieve=dict(textura=dd_tex, paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),
                 estilo=dict(exageracion=sl_fac, camara=sl_phi, luz=dd_luz, fondo=dd_fondo, color_propio=cp_fondo),
                 textos=dict(titulo=t_tit, nombre=t_nom, autor=t_aut),
                 capas=dict(pueblos=cb_pueblos, n_pueblos=n_pue, picos=cb_picos, n_picos=n_pic, montanas=cb_mont, rios=cb_rios))
