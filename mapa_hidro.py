@@ -528,7 +528,7 @@ def _textos(D, titulo, nombre, autor, extras=()):
     if D["fuente_rios"]: datos.append(hidro.CREDITOS[D["fuente_rios"]])
     if D["fuente_lagos"] and D["lagos"]: datos.append(hidro.CREDITOS[D["fuente_lagos"]])
     datos.append("relieve: " + rl.nombre_dem(D["dem"])); datos += list(extras); datos.append(f"límite: {rl.FUENTE_LIMITE}" if D.get("ambito", "provincia") == "provincia" else "límite de la cuenca: capa propia")
-    pie = " | ".join([a for a in (autor, rl.INSPIRACION) if a]) + "\nDatos: " + "; ".join(datos)
+    pie = rl.AUTOR + "\nDatos: " + "; ".join(datos)
     return titulo, nombre, pie
 
 
@@ -660,7 +660,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
     cubre: con una cuenca, escribe en pequeño bajo el título su área y qué provincias cubre (y qué parte de la cuenca cae en cada una).
     perfil: añade bajo el mapa el perfil longitudinal del río principal (y lo guarda aparte en PNG y CSV); resaltar: lo pinta en azul claro."""
     P = progreso or (lambda f, t="": None)
-    autor = autor or rl.AUTOR
+    autor = rl.AUTOR                                  # fijo: @elisaurysuárez
     os.makedirs(carpeta, exist_ok=True)
     D = preparar(provincia, dem, res, rios, lagos, min_cuenca, trabajo, P, red_densa, orden_min, principal=bool(perfil or resaltar or nacientes),
                  carpeta_datos=carpeta_datos, nombre_rio=nombre_rio, nacientes=nacientes, cuenca=cuenca, cuencas=cuencas, hueco=hueco)

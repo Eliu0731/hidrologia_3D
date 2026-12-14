@@ -168,7 +168,6 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
     dd_fondo.observe(lambda _: setattr(cp_fondo.layout, "display", "" if dd_fondo.value == "propio" else "none"), names="value")
     t_tit = W.Text(value="", description="Título", placeholder="vacío = «Mapa hidrológico»", layout=ancho(), style=est)
     t_nom = W.Text(value="", description="Nombre", placeholder="vacío = la provincia o la cuenca en mayúsculas", layout=ancho(), style=est)
-    t_aut = W.Text(value="", description="Elaboración", placeholder=f"vacío = {rl.AUTOR}", layout=ancho(), style=est)
     # capas
     cb_pueblos = W.Checkbox(value=False, description="Pueblos", indent=False); cb_picos = W.Checkbox(value=False, description="Picos", indent=False)
     cb_mont = W.Checkbox(value=False, description="Montañas", indent=False)
@@ -238,7 +237,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                 arch = generar_una(prov, tipo, dd_dem.value, dd_cal.value, rios=(dd_rios.value if cb_rios.value else None), lagos=dd_lagos.value,
                                    min_cuenca=dd_dens.value, grosor=sl_gro.value, paleta=dd_pal.value, escala=dd_esc.value, azimut=sl_az.value,
                                    exag=sl_exag.value, titulo=t_tit.value.strip() or None, nombre=t_nom.value.strip() or None,
-                                   autor=t_aut.value.strip() or None, fondo=fondo, leyenda=cb_ley.value, progreso=prog,
+                                   fondo=fondo, leyenda=cb_ley.value, progreso=prog,
                                    blender=estado["blender"], gpu=bool(estado["gpu"]), carpeta=carpeta,
                                    pueblos=(n_pue.value if cb_pueblos.value else 0), picos=(n_pic.value if cb_picos.value else 0),
                                    montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
@@ -268,7 +267,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
     panel = W.VBox([W.HTML("<h3>Mapas hidrológicos por provincia o por cuenca</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia (o una cuenca completa de tu archivo), el tipo de mapa, "
                            "los ríos y lagos y las capas que quieras, y pulsa <b>Generar mapa</b>. Cada mapa trae también el DEM recortado en GeoTIFF y "
                            "los ríos y lagos en GeoPackage (y el perfil del río principal en PNG y CSV). Puedes repetir con otra provincia las veces que quieras.</div>"),
-                    tb_zona, dd_prov, caja_cue, tb_tipo, dd_dem, dd_cal, caja_agua, caja_rel, caja_3d, dd_fondo, cp_fondo, t_tit, t_nom, t_aut, capas_caja, html_gpu,
+                    tb_zona, dd_prov, caja_cue, tb_tipo, dd_dem, dd_cal, caja_agua, caja_rel, caja_3d, dd_fondo, cp_fondo, t_tit, t_nom, capas_caja, html_gpu,
                     W.HBox([cb_cpu, cb_desc]), b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     cambia_zona(None); display(panel)
     if t_cue.value.strip(): cargar_cuencas()                                  # lista de cuencas lista al abrir el panel
@@ -277,5 +276,5 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                           perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac),
                 relieve=dict(textura=dd_tex, paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),
                 estilo=dict(exageracion=sl_fac, camara=sl_phi, luz=dd_luz, fondo=dd_fondo, color_propio=cp_fondo),
-                textos=dict(titulo=t_tit, nombre=t_nom, autor=t_aut),
+                textos=dict(titulo=t_tit, nombre=t_nom),
                 capas=dict(pueblos=cb_pueblos, n_pueblos=n_pue, picos=cb_picos, n_picos=n_pic, montanas=cb_mont, rios=cb_rios))
