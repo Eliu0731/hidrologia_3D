@@ -231,40 +231,58 @@ def rios(geom, red, orden_min=1, recortar=True):
     return out
 
 
-def rio_principal(geom, red):
-    """Curso del río principal de la provincia: el recorrido más largo DENTRO de la provincia siguiendo el agua (así no se elige un
-    río que solo hace de frontera). Se sube desde su salida por el afluente con más recorrido dentro hasta la naciente o hasta donde
-    entra en la provincia. Devuelve (línea Nx2 en el sentido del agua, de su primer a su último punto dentro; nombre o None)."""
+def rios_principales(geom, red, n=1, min_km=5.0):
+    """Los `n` ríos principales de la provincia. El primero es el recorrido más largo DENTRO de la provincia siguiendo el agua
+    (así no se elige un río que solo hace de frontera); los siguientes, los recorridos más largos que quedan sin tocar los ya
+    elegidos (los grandes afluentes), si miden al menos `min_km` y la quinta parte del primero.
+    Devuelve [dict(linea=Nx2 en el sentido del agua, de su primer a su último punto dentro; nombre=None o el de la red;
+    nace=True si empieza en su naciente dentro de la provincia, False si entra desde otra provincia)]."""
     import shapely
     g, c = _leer_caja(red, geom)
-    if not len(g): return None, None
+    if not len(g): return []
     dentro = shapely.intersects(g, geom); g = g[dentro]
     k = c["km_arriba"][dentro].astype(float)
     nom = c.get("nombre"); nom = nom[dentro] if nom is not None else None
     ini = shapely.get_coordinates(shapely.get_point(g, 0)); fin = shapely.get_coordinates(shapely.get_point(g, -1))
     u, v, _ = _nodos(ini, fin, 1.0)
-    zona = shapely.buffer(geom, 30.0)
+    zona = shapely.buffer(geom, 30.0); shapely.prepare(zona)
     largo_in = shapely.length(shapely.intersection(g, zona))
-    entra = {}
-    for i, b in enumerate(v): entra.setdefault(int(b), []).append(i)
-    arriba = np.zeros(len(g)); mejor = np.full(len(g), -1)
-    for e in np.argsort(k, kind="stable"):                                # de la naciente hacia abajo (km_arriba crece aguas abajo)
-        ins = [i for i in entra.get(int(u[e]), []) if i != e]
-        if ins:
-            j = max(ins, key=lambda i: arriba[i]); mejor[e] = j; arriba[e] = largo_in[e] + arriba[j]
-        else: arriba[e] = largo_in[e]
-    e = int(np.argmax(arriba)); camino, visto = [e], {e}
-    while mejor[camino[-1]] >= 0 and int(mejor[camino[-1]]) not in visto:
-        camino.append(int(mejor[camino[-1]])); visto.add(camino[-1])
-    coords = np.vstack([np.asarray(shapely.get_coordinates(g[i])) for i in reversed(camino)])
-    adentro = np.flatnonzero(shapely.contains_xy(zona, coords[:, 0], coords[:, 1]))
-    if len(adentro) < 2: return None, None
-    principal = coords[adentro[0]:adentro[-1] + 1]
-    nombre = None
-    if nom is not None:
-        vals = [str(nom[i]).strip() for i in camino if nom[i] not in (None, "") and str(nom[i]).strip()]
-        if vals: nombre = max(set(vals), key=vals.count)
-    return principal, nombre
+    con_entrada = set(int(b) for b in v)                                    # nodos a los que llega algún tramo
+    usado = np.zeros(len(g), bool); orden_k = np.argsort(k, kind="stable"); out = []
+    while len(out) < n:
+        entra = {}
+        for i in np.flatnonzero(~usado): entra.setdefault(int(v[i]), []).append(i)
+        arriba = np.zeros(len(g)); mejor = np.full(len(g), -1)
+        for e in orden_k:                                                   # de la naciente hacia abajo (km_arriba crece aguas abajo)
+            if usado[e]: continue
+            ins = [i for i in entra.get(int(u[e]), []) if i != e]
+            if ins:
+                j = max(ins, key=lambda i: arriba[i]); mejor[e] = j; arriba[e] = largo_in[e] + arriba[j]
+            else: arriba[e] = largo_in[e]
+        arriba[usado] = -1
+        e = int(np.argmax(arriba))
+        if arriba[e] <= 0: break
+        if out and arriba[e] / 1000 < max(min_km, 0.2 * out[0]["km"]): break
+        camino, visto = [e], {e}
+        while mejor[camino[-1]] >= 0 and int(mejor[camino[-1]]) not in visto:
+            camino.append(int(mejor[camino[-1]])); visto.add(camino[-1])
+        usado[camino] = True
+        coords = np.vstack([np.asarray(shapely.get_coordinates(g[i])) for i in reversed(camino)])
+        adentro = np.flatnonzero(shapely.contains_xy(zona, coords[:, 0], coords[:, 1]))
+        if len(adentro) < 2: continue
+        nombre = None
+        if nom is not None:
+            vals = [str(nom[i]).strip() for i in camino if nom[i] not in (None, "") and str(nom[i]).strip()]
+            if vals: nombre = max(set(vals), key=vals.count)
+        nace = adentro[0] == 0 and int(u[camino[-1]]) not in con_entrada
+        out.append(dict(linea=coords[adentro[0]:adentro[-1] + 1], nombre=nombre, nace=bool(nace), km=float(arriba[e]) / 1000))
+    return out
+
+
+def rio_principal(geom, red):
+    """(línea del río principal, nombre o None); ver rios_principales."""
+    r = rios_principales(geom, red, 1)
+    return (r[0]["linea"], r[0]["nombre"]) if r else (None, None)
 
 
 def perfil(linea, D, paso=None):

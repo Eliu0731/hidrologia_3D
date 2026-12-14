@@ -40,7 +40,7 @@ MSG_SIN_GPU = ("Esta sesión de Colab no tiene GPU y el mapa 3D usa Blender, que
 def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, grosor=1.0,
                 paleta="milos", escala="pais", azimut=315, exag=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
-                carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None):
+                carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=3):
     """Genera UN mapa y devuelve [imagen, GeoTIFF del DEM, GeoPackage de ríos y lagos]. tipo: "3d" (Blender) o "2d" (rápido).
     gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_hidro as mh
@@ -51,7 +51,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydro
                       ancho=ancho or 1800, muestras=muestras or 16, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
                       carpeta=carpeta, trabajo=trabajo, progreso=progreso, mostrar=False, pueblos=pueblos, picos=picos, montanas=montanas,
                       carpeta_datos=carpeta_datos, red_densa=red_densa, orden_min=orden_min, perfil=perfil, resaltar=resaltar,
-                      nombre_rio=nombre_rio)
+                      nombre_rio=nombre_rio, nacientes=nacientes)
 
 
 def mostrar(carpeta="salidas_hidro"):
@@ -94,11 +94,13 @@ def mostrar(carpeta="salidas_hidro"):
     cb_resaltar = W.Checkbox(value=True, description="Resaltar el río principal en el mapa", indent=False)
     t_rio = W.Text(value="", description="Río principal", placeholder="vacío = nombre automático (OSM / GeoNames); p. ej. Río Ocoa",
                    layout=ancho(), style=est)
-    dd_prov.observe(lambda _: setattr(t_rio, "value", ""), names="value")      # el nombre escrito es de una sola provincia
+    dd_prov.observe(lambda _: setattr(t_rio, "value", ""), names="value")
+    dd_nac = W.Dropdown(options=[("ninguna", 0), ("del río principal", 1), ("de los 3 ríos principales", 3), ("de los 5 ríos principales", 5)],
+                        value=3, description="Nacientes y altura", layout=ancho(), style=est)      # el nombre escrito es de una sola provincia
     lbl_agua = W.HTML("<span style='font:11px sans-serif;color:#777'>Con la red densa, el grosor sigue el orden de Strahler; con HydroRIVERS, el caudal "
                       "medio; con la red del relieve, un caudal estimado por su cuenca. HydroSHEDS (≈1 GB) se descarga una sola vez por sesión. El río "
                       "principal es el de recorrido más largo dentro de la provincia; su perfil sale bajo el mapa y aparte en PNG y CSV.</span>")
-    caja_agua = W.VBox([titulo_caja("Agua"), dd_rios, caja_red, dd_dens, sl_gro, dd_lagos, W.HBox([cb_perfil, cb_resaltar]), t_rio, cb_ley, lbl_agua])
+    caja_agua = W.VBox([titulo_caja("Agua"), dd_rios, caja_red, dd_dens, sl_gro, dd_lagos, W.HBox([cb_perfil, cb_resaltar]), t_rio, dd_nac, cb_ley, lbl_agua])
     # relieve
     dd_pal = W.Dropdown(options=[(v, k) for k, v in mh.NOMBRES_PALETA.items()], value="milos", description="Paleta", layout=ancho(), style=est)
     dd_esc = W.Dropdown(options=[("Del país (misma altura, mismo color)", "pais"), ("De la provincia (más contraste)", "provincia")],
@@ -186,7 +188,7 @@ def mostrar(carpeta="salidas_hidro"):
                                    pueblos=(n_pue.value if cb_pueblos.value else 0), picos=(n_pic.value if cb_picos.value else 0),
                                    montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
                                    red_densa=t_red.value.strip() or None, orden_min=dd_orden.value, perfil=cb_perfil.value, resaltar=cb_resaltar.value,
-                                   nombre_rio=t_rio.value.strip() or None)
+                                   nombre_rio=t_rio.value.strip() or None, nacientes=dd_nac.value)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -215,7 +217,7 @@ def mostrar(carpeta="salidas_hidro"):
     display(panel)
     return dict(provincia=dd_prov, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
                 agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
-                          perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio),
+                          perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=dd_nac),
                 relieve=dict(paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),
                 estilo=dict(exageracion=sl_fac, camara=sl_phi, luz=dd_luz, fondo=dd_fondo, color_propio=cp_fondo),
                 textos=dict(titulo=t_tit, nombre=t_nom, autor=t_aut),

@@ -10,6 +10,7 @@ import os, pickle, unicodedata
 import numpy as np
 
 UTM = "EPSG:32619"
+_FALLOS = set()                       # consultas a Overpass que ya fallaron en esta sesión (para no repetirlas con cada río)
 TIPOS = {"rio": ("del", "río"), "arroyo": ("del", "arroyo"), "canada": ("de la", "cañada"), "riachuelo": ("del", "riachuelo"),
          "quebrada": ("de la", "quebrada"), "canal": ("del", "canal"), "cano": ("del", "caño")}
 
@@ -57,6 +58,7 @@ def _osm(geom, carpeta_datos, etiqueta):
     from capas_geo import OVERPASS
     cache = os.path.join(carpeta_datos, f"cauces_nombre_{etiqueta}.pkl".replace(" ", "_"))
     if os.path.exists(cache): return pickle.load(open(cache, "rb"))
+    if cache in _FALLOS: raise RuntimeError("Overpass no respondió (antes en esta sesión)")
     w, s, e, n = geom.bounds
     T = Transformer.from_crs(UTM, 4326, always_xy=True); (w, s), (e, n) = T.transform([w, e], [s, n])
     q = ('[out:json][timeout:180];way["waterway"~"^(river|stream|canal)$"]["name"](%.5f,%.5f,%.5f,%.5f);out tags geom;'
@@ -67,7 +69,7 @@ def _osm(geom, carpeta_datos, etiqueta):
             r = httpx.post(url, data={"data": q}, timeout=240, headers={"User-Agent": "hidrologia-3d/1.0"}); r.raise_for_status(); d = r.json(); break
         except Exception as ex:
             print(f"    (Overpass {url.split('/')[2]}: {type(ex).__name__})")
-    if d is None: raise RuntimeError("Overpass no respondió")
+    if d is None: _FALLOS.add(cache); raise RuntimeError("Overpass no respondió")
     Ti = Transformer.from_crs(4326, UTM, always_xy=True); out = []
     for el in d.get("elements", []):
         nom = (el.get("tags") or {}).get("name")
@@ -116,15 +118,19 @@ def por_geonames(linea, puntos, cerca=1500.0, boca=6000.0):
     return mejor
 
 
-def nombrar(linea, geom, carpeta_datos="datos_capas", etiqueta="provincia", de_la_red=None):
-    """Nombre del río principal (como «Río Ocoa») o None. Prueba la red, luego OSM y luego GeoNames."""
+def nombrar(linea, geom, carpeta_datos="datos_capas", etiqueta="provincia", de_la_red=None, geonames=True, avisar=True):
+    """Nombre del río (como «Río Ocoa») o None. Prueba la red, luego OSM y luego GeoNames (geonames=False: solo red y OSM,
+    para los afluentes, porque el punto de GeoNames de un río está en su desembocadura y confundiría a un afluente con otro)."""
     if linea is None or len(linea) < 2: return None
     if de_la_red: return bonito(de_la_red)
     try:
         n = por_osm(linea, _osm(geom, carpeta_datos, etiqueta))
-        if n: print(f"  nombre del río principal (OpenStreetMap): {bonito(n)}"); return bonito(n)
+        if n:
+            if avisar: print(f"  nombre del río principal (OpenStreetMap): {bonito(n)}")
+            return bonito(n)
     except Exception as e:
-        print("  (OpenStreetMap no disponible para el nombre del río:", repr(e)[:90], ")")
+        if avisar: print("  (OpenStreetMap no disponible para el nombre del río:", repr(e)[:90], ")")
+    if not geonames: return None
     try:
         n = por_geonames(linea, _geonames_cauces(carpeta_datos))
         if n: print(f"  nombre del río principal (GeoNames): {bonito(n)}"); return bonito(n)

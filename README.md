@@ -23,6 +23,7 @@ Hay dos tipos de mapa:
   - calcula el **orden de Strahler** sobre la red **completa**, no sobre el recorte de la provincia, para que un río que llega de otra provincia traiga su orden real; lo guarda en caché con los km aguas arriba de cada tramo;
   - elige el **río principal** de la provincia: el recorrido más largo **dentro** de la provincia siguiendo el agua (así no gana un río que solo hace de frontera);
   - su **nombre** sale de la propia red (si trae un campo de nombre), de OpenStreetMap (el cauce con nombre que más lo acompaña) o de GeoNames (el cauce marcado más aguas abajo junto a él), y va en el título del perfil: «Perfil longitudinal del río Ocoa». Si no se encuentra, dice «del río principal»; en el panel puedes escribirlo a mano en «Río principal»;
+  - la **naciente** de los ríos principales (el principal y sus grandes afluentes; 1, 3 o 5 en el panel) se marca con un círculo azul y su **altura**: «Río Yuna · nace a 1 076 m». Si el río entra desde otra provincia dice «entra a … m». Los afluentes elegidos se resaltan en un azul más claro;
   - su **perfil longitudinal** sale del DEM del mapa: la línea fina es el DEM tal cual y la gruesa, el perfil corregido para que no suba nunca aguas abajo (quita puentes, árboles y celdas mezcladas con las laderas).
 - **Ríos**: [HydroSHEDS HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers). El grosor sigue `DIS_AV_CMS` (caudal medio, m³/s) en escala logarítmica de 0,03 a 100 m³/s. Se descarga la primera vez (≈1 GB, una vez por sesión) y se recorta a La Española en `trabajo_hidro/`.
   - Si el servidor de HydroSHEDS no responde, el mapa usa la **red derivada del relieve** que trae el repositorio (`datos/rios_dem_espanola.gpkg`). Se calculó con `pysheds` sobre SRTM a 90 m (cuencas ≥ 2 km², sin el mar ni el fondo del lago Enriquillo), con un caudal estimado de 0,02 m³/s por km² de cuenca. Los créditos dicen cuál se usó.
@@ -33,7 +34,7 @@ Hay dos tipos de mapa:
 
 Junto a cada mapa se escriben dos archivos:
 - el **DEM recortado** en **GeoTIFF** (`_dem.tif`, EPSG:32619);
-- los **ríos y lagos** del mapa en **GeoPackage** (`_agua.gpkg`: capa `rios` con `strahler` y `longitud_km` en la red densa, o `caudal_m3s` y `cuenca_km2`; capa `lagos` con `area_km2`; capa `rio_principal`);
+- los **ríos y lagos** del mapa en **GeoPackage** (`_agua.gpkg`: capa `rios` con `strahler` y `longitud_km` en la red densa, o `caudal_m3s` y `cuenca_km2`; capa `lagos` con `area_km2`; capa `rio_principal`; capa `nacientes` con `nombre`, `altura_m`, `nace_aqui` y `km_dentro`);
 - el **perfil longitudinal** del río principal como imagen (`_perfil.png`) y tabla (`_perfil.csv`: distancia, altura del DEM y altura corregida).
 
 ## Uso

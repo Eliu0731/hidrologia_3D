@@ -32,6 +32,7 @@ FONDOS = {"crema": (250, 249, 243), "blanco": (255, 255, 255), "arena": (236, 22
           "gris oscuro": (44, 46, 50), "azul noche": (20, 29, 44), "negro": (12, 12, 14)}
 AGUA = (13, 44, 92)                    # azul marino de los ríos y lagos del mapa de Milos
 PRINCIPAL = (22, 118, 206)             # azul más claro para resaltar el río principal y su perfil
+SECUNDARIO = (64, 150, 222)            # los otros ríos principales (los que llevan su naciente marcada), un poco más claros y finos
 ALTURA_PAIS = 3100.0                   # Pico Duarte ≈ 3098 m: tope de la escala de color común a todas las provincias
 
 # Tintas hipsométricas sacadas del mapa de Alemania de Milos (de la tierra baja a las cumbres), sobre la altura normalizada 0..1
@@ -121,7 +122,7 @@ def informar_dispositivo(salida_blender, pedida_gpu=False):
 
 # ---------------------------------------------------------------- datos
 def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, trabajo="trabajo_hidro", progreso=None,
-             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None):
+             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None, nacientes=3):
     """Límite IGN + rejilla + DEM + ríos + lagos de la provincia (+ el río principal y su perfil). Devuelve un dict con todo lo que usan los mapas.
     rios="densa": la red densa propia de `red_densa` (enlace de Drive o ruta), con el grosor según el orden de Strahler (desde `orden_min`)."""
     P = progreso or (lambda f, t="": None)
@@ -148,21 +149,39 @@ def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hy
         print(f"ríos: {len(lr)} tramos ({hidro.CREDITOS[fr]})" + (f", caudal máximo {max(t[1] for t in lr):.1f} m³/s" if lr else ""))
         fuente_red = hidro.RIOS_DEM if fr == "dem" else hidro._buscar(hidro.RIOS_HS, trabajo)
         if principal and fuente_red and os.path.exists(fuente_red): red = rd.preparar_red(fuente_red, trabajo, progreso=Ph)
-    rp, nrp, perf = None, None, None
+    rp, nrp, perf, rps = None, None, None, []
     if principal and red and lr:
         P(0.27, "Buscando el río principal y su perfil longitudinal…")
-        rp, nrp = rd.rio_principal(geom, red)
-        nrp = nr.bonito(nombre_rio.strip()) if (nombre_rio or "").strip() else nr.nombrar(rp, geom, carpeta_datos, nombre, nrp)
+        rps = rd.rios_principales(geom, red, max(1, int(nacientes or 0)))
+        if rps:
+            rp, nrp = rps[0]["linea"], rps[0]["nombre"]
+            nrp = nr.bonito(nombre_rio.strip()) if (nombre_rio or "").strip() else nr.nombrar(rp, geom, carpeta_datos, nombre, nrp)
+            rps[0]["nombre"] = nrp
+            for r in rps[1:]: r["nombre"] = nr.nombrar(r["linea"], geom, carpeta_datos, nombre, r["nombre"], geonames=False, avisar=False)
     ll, fl = [], None
     if lagos:
         P(0.30, "Leyendo los lagos y embalses…")
         ll, fl = hidro.lagos(geom, lagos, trabajo, nombre, Ph)
         print(f"lagos: {len(ll)} ({hidro.CREDITOS[fl]}), {sum(p.area for p in ll) / 1e6:.1f} km²")
     D = dict(provincia=provincia, nombre=nombre, geom=geom, R=R, frac=frac, dentro=dentro, z=z, dem=dem, limites=(lo, hi),
-             rios=lr, fuente_rios=fr, modo_rios=modo, lagos=ll, fuente_lagos=fl, principal=rp, nombre_principal=nrp, perfil=None)
+             rios=lr, fuente_rios=fr, modo_rios=modo, lagos=ll, fuente_lagos=fl, principal=rp, nombre_principal=nrp, perfil=None,
+             nace_principal=bool(rps and rps[0]["nace"]), nacientes=[],
+             secundarios=[r["linea"] for r in rps[1:int(nacientes or 0)]])
+    if nacientes:                                                       # dónde nace cada río principal y a qué altura (del DEM del mapa)
+        for i, r in enumerate(rps[:int(nacientes)]):
+            x, y = r["linea"][0]
+            cx = int((x - R["X0"]) / R["RES"]); cy = int((R["Y1"] - y) / R["RES"])
+            if not (0 <= cx < z.shape[1] and 0 <= cy < z.shape[0]): continue
+            zz = z[max(0, cy - 1):cy + 2, max(0, cx - 1):cx + 2]; zz = zz[np.isfinite(zz)]
+            if not zz.size: continue
+            D["nacientes"].append(dict(x=float(x), y=float(y), altura=float(np.median(zz)), nombre=r["nombre"], nace=r["nace"],
+                                       principal=(i == 0), km=round(r["km"], 1)))
+            print(f"  {'nace' if r['nace'] else 'entra a la provincia'} a {D['nacientes'][-1]['altura']:.0f} m: "
+                  f"{r['nombre'] or ('río principal' if i == 0 else 'afluente')} ({r['km']:.1f} km dentro)")
     if rp is not None and len(rp) >= 2:
         D["perfil"] = rd.perfil(rp, D)
         km, zz, zc = D["perfil"]
+        if D["nacientes"] and D["nacientes"][0]["principal"]: D["nacientes"][0]["altura"] = float(zc[0])
         print(f"río principal{' (' + nrp + ')' if nrp else ''}: {km[-1]:.1f} km dentro de la provincia, de {zc[0]:.0f} a {zc[-1]:.0f} m")
     return D
 
@@ -275,6 +294,10 @@ def textura(D, lado, paleta="milos", escala="pais", azimut=315, exag=1.0, fuerza
     if resaltar and D.get("principal") is not None:                          # el río principal, en un azul más claro
         u = max(z.shape) / 4000.0; vmax = max(t[1] for t in D["rios"]) if D["rios"] else 1
         w = float(_ancho(D, vmax, u, grosor)[0]) * 0.75 + 1.2 * u
+        for ln in D.get("secundarios") or []:
+            a = linea_mascara((z.shape[1], z.shape[0]), ln, D["R"]["X0"], D["R"]["Y1"], cs, max(w * 0.6, ancho_min))
+            if extender: a = a * np.clip((frac - 0.35) / 0.3, 0, 1)
+            rgb = rgb * (1 - a[..., None]) + np.array(SECUNDARIO, np.float32) * a[..., None]
         a = linea_mascara((z.shape[1], z.shape[0]), D["principal"], D["R"]["X0"], D["R"]["Y1"], cs, w)
         if extender: a = a * np.clip((frac - 0.35) / 0.3, 0, 1)
         rgb = rgb * (1 - a[..., None]) + np.array(PRINCIPAL, np.float32) * a[..., None]
@@ -342,6 +365,34 @@ def componer(mapa, titulo, nombre, pie, fondo=None, encima=None, leyenda=None, p
     return img
 
 
+def dibujar_nacientes(img, D, P, u, fnt):
+    """Marca dónde nace cada río principal (círculo azul) con su altura. P(x, y) -> (px, py) en `img` (2D o render 3D)."""
+    if not D.get("nacientes"): return img
+    capa = Image.new("RGBA", img.size, (0, 0, 0, 0)); dr = ImageDraw.Draw(capa)
+    azul = tuple(int(c * 0.8) for c in PRINCIPAL) + (255,); ocupado = []
+    for n in D["nacientes"]:
+        px, py = P(n["x"], n["y"])
+        if not (0 <= px < img.width and 0 <= py < img.height): continue
+        alt = f"{n['altura']:,.0f} m".replace(",", " ")
+        t = f"{'nace' if n['nace'] else 'entra'} a {alt}"
+        if n["nombre"]: t = f"{n['nombre']} · {t}"
+        elif n["principal"]: t = f"Río principal · {t}"
+        fo = fnt(n["principal"], (56 if n["principal"] else 48) * u)
+        r = (17 if n["principal"] else 13) * u
+        dr.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255, 255))
+        dr.ellipse([px - 0.72 * r, py - 0.72 * r, px + 0.72 * r, py + 0.72 * r], fill=azul)
+        dr.ellipse([px - 0.28 * r, py - 0.28 * r, px + 0.28 * r, py + 0.28 * r], fill=(255, 255, 255, 255))
+        sw = max(2, int(fo.size * 0.12))
+        for lado in ("der", "izq", "arr", "aba"):
+            d = r + 12 * u
+            xy, anc = {"der": ((px + d, py), "lm"), "izq": ((px - d, py), "rm"), "arr": ((px, py - d), "md"), "aba": ((px, py + d), "ma")}[lado]
+            b = dr.textbbox(xy, t, font=fo, anchor=anc, stroke_width=sw)
+            if b[0] >= 0 and b[2] <= img.width and b[1] >= 0 and b[3] <= img.height and \
+               all(b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3] for o in ocupado):
+                ocupado.append(b); dr.text(xy, t, font=fo, fill=azul, anchor=anc, stroke_width=sw, stroke_fill=(255, 255, 255, 235)); break
+    return Image.alpha_composite(img.convert("RGBA"), capa)
+
+
 def dibujar_perfil(D, ancho_px, alto_px, fondo=None, transparente=True):
     """Perfil longitudinal del río principal (matplotlib) como imagen RGBA de ancho_px × alto_px, con las fuentes y colores del mapa."""
     import io
@@ -363,6 +414,10 @@ def dibujar_perfil(D, ancho_px, alto_px, fondo=None, transparente=True):
     ax.fill_between(km, base, zc, color=azul, alpha=0.16, lw=0)
     ax.plot(km, z, color=sua, lw=0.8 * S, alpha=0.7)
     ax.plot(km, zc, color=azul, lw=2.6 * S)
+    nace = D.get("nace_principal", True)
+    ax.scatter([0], [zc[0]], s=(13 * S) ** 2, color=azul, edgecolor="white", linewidth=2 * S, zorder=5, clip_on=False)
+    ax.annotate(f"{'naciente' if nace else 'entra a la provincia'}: {zc[0]:,.0f} m".replace(",", " "), (0, zc[0]),
+                xytext=(16 * S, 2 * S), textcoords="offset points", fontproperties=fb, fontsize=19 * S, color=azul, va="center")
     ax.set_xlim(0, float(km[-1])); ax.set_ylim(base, float(max(z.max(), zc.max())) * 1.06 + 1)
     for lado in ("top", "right"): ax.spines[lado].set_visible(False)
     for lado in ("left", "bottom"): ax.spines[lado].set_color(sua); ax.spines[lado].set_linewidth(0.9 * S)
@@ -374,7 +429,7 @@ def dibujar_perfil(D, ancho_px, alto_px, fondo=None, transparente=True):
     nom = D.get("nombre_principal")
     pend = (zc[0] - zc[-1]) / max(1e-6, km[-1] * 1000) * 100
     fig.text(0.10, 0.95, "Perfil longitudinal " + nr.titulo(nom), fontproperties=fb, fontsize=30 * S, color=tin, va="top")
-    fig.text(0.10, 0.86, f"{km[-1]:.1f} km dentro de la provincia · de {zc[0]:,.0f} a {zc[-1]:,.0f} m · pendiente media {pend:.1f} %".replace(",", " "),
+    fig.text(0.10, 0.86, f"{km[-1]:.1f} km dentro de la provincia · {'nace' if nace else 'entra'} a {zc[0]:,.0f} m y sale a {zc[-1]:,.0f} m · pendiente media {pend:.1f} %".replace(",", " "),
              fontproperties=fr, fontsize=20 * S, color=sua, va="top")
     buf = io.BytesIO()
     if transparente: fig.savefig(buf, format="png", dpi=dpi, transparent=True)
@@ -498,6 +553,14 @@ def exportar_agua(D, archivo):
         write(archivo, geometry=np.array([shapely.to_wkb(shapely.LineString(D["principal"]))], dtype=object),
               field_data=[np.array([D.get("nombre_principal") or ""], dtype=object), np.array([round(shapely.LineString(D["principal"]).length / 1000, 3)])],
               fields=["nombre", "longitud_km"], geometry_type="LineString", crs=f"EPSG:{rl.EPSG}", driver="GPKG", layer="rio_principal", append=hecho); hecho = True
+    if D.get("nacientes"):
+        N = D["nacientes"]
+        write(archivo, geometry=np.array([shapely.to_wkb(shapely.Point(n["x"], n["y"])) for n in N], dtype=object),
+              field_data=[np.array([n["nombre"] or "" for n in N], dtype=object), np.array([round(n["altura"], 1) for n in N]),
+                          np.array([1 if n["nace"] else 0 for n in N], np.int32), np.array([1 if n["principal"] else 0 for n in N], np.int32),
+                          np.array([n["km"] for n in N])],
+              fields=["nombre", "altura_m", "nace_aqui", "principal", "km_dentro"], geometry_type="Point", crs=f"EPSG:{rl.EPSG}",
+              driver="GPKG", layer="nacientes", append=hecho); hecho = True
     if D["lagos"]:
         polis = [q for p in D["lagos"] for q in shapely.get_parts(p) if q.geom_type == "Polygon"]
         if polis:
@@ -512,7 +575,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
             azimut=315, exag=1.0, grosor=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False, lado=4000, ancho=1800,
             muestras=16, gpu=False, blender=None, factor=1.0, phi=70, luz="sol", carpeta="salidas_hidro", trabajo="trabajo_hidro", exportar=True,
             progreso=None, mostrar=True, pueblos=0, picos=0, montanas=0, carpeta_datos="datos_capas", red_densa=None, orden_min=1,
-            perfil=True, resaltar=True, nombre_rio=None):
+            perfil=True, resaltar=True, nombre_rio=None, nacientes=3):
     """Genera el mapa hidrológico de la provincia y devuelve [imagen, GeoTIFF del DEM recortado, GeoPackage de ríos y lagos].
     tipo: "2d" (rápido, sin Blender) o "3d" (Blender/Cycles). dem: "terrarium" (AWS, como Milos), "cop30", "gem15" o GeoTIFF propios.
     rios: "hydrorivers" (HydroSHEDS; si no responde, se usa "dem"), "dem" (red derivada del relieve) o None. lagos: "hydrolakes", "osm" o None.
@@ -525,8 +588,8 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
     P = progreso or (lambda f, t="": None)
     autor = autor or rl.AUTOR
     os.makedirs(carpeta, exist_ok=True)
-    D = preparar(provincia, dem, res, rios, lagos, min_cuenca, trabajo, P, red_densa, orden_min, principal=bool(perfil or resaltar),
-                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio)
+    D = preparar(provincia, dem, res, rios, lagos, min_cuenca, trabajo, P, red_densa, orden_min, principal=bool(perfil or resaltar or nacientes),
+                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio, nacientes=nacientes)
     hay = bool(pueblos or picos or montanas)
     fnt = lambda negrita, px: fuente("Medium" if negrita else "Regular", px)
     extras = ["poblados y cimas: GeoNames"] if hay else []
@@ -539,6 +602,10 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
             encima = cc.dibujar(Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D["geom"], D["R"]["X0"], D["R"]["Y1"], m_px, max(mapa.size) / 4000.0, fnt,
                                 carpeta_datos, D["nombre"], pueblos, picos, montanas, False, False)
         u_ley = max(mapa.size) / 4000.0
+        if D.get("nacientes"):
+            X0, Y1 = D["R"]["X0"], D["R"]["Y1"]
+            encima = dibujar_nacientes(encima if encima is not None else Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D,
+                                       lambda x, y: ((x - X0) / m_px, (Y1 - y) / m_px), max(mapa.size) / 4000.0, fnt)
         sal = os.path.join(carpeta, f"hidro_{D['nombre']}_2d.jpg")
     else:
         P(0.45, "Preparando la textura y renderizando con Blender (GPU)…" if gpu else "Preparando la textura y renderizando con Blender…")
@@ -551,6 +618,9 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
             encima = cc.dibujar(Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D["geom"], 0, 0, m_px, max(mapa.size) / 4000.0, fnt, carpeta_datos,
                                 D["nombre"], pueblos, picos, montanas, False, False, que="rotulos", proyectar=proyectar)
         u_ley = D["R"]["RES"] * max(D["R"]["W"], D["R"]["H"]) / (4000.0 * m_px)          # grosor de los ríos en px del render
+        if D.get("nacientes"):
+            encima = dibujar_nacientes(encima if encima is not None else Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D, proyectar,
+                                       max(mapa.size) / 4000.0, fnt)
         sal = os.path.join(carpeta, f"hidro_{D['nombre']}_3d.jpg")
     P(0.90, "Componiendo título y créditos…")
     if not os.path.exists(os.path.join(carpeta_datos, "DO.txt")): extras = []       # GeoNames no se pudo bajar: no se acredita
@@ -598,6 +668,7 @@ if __name__ == "__main__":
     ap.add_argument("--muestras", type=int, default=16); ap.add_argument("--factor", type=float, default=1.0); ap.add_argument("--phi", type=float, default=70)
     ap.add_argument("--luz", default="sol", choices=["sol", "hdri"])
     ap.add_argument("--red-densa"); ap.add_argument("--orden-min", type=int, default=1); ap.add_argument("--sin-perfil", action="store_true")
+    ap.add_argument("--nacientes", type=int, default=3, help="cuántos ríos principales llevan su naciente y altura (0: ninguno)")
     ap.add_argument("--nombre-rio", help="nombre del río principal para el título del perfil (vacío: automático)")
     ap.add_argument("--pueblos", type=int, default=0); ap.add_argument("--picos", type=int, default=0); ap.add_argument("--montanas", type=int, default=0)
     a = ap.parse_args()
@@ -605,4 +676,4 @@ if __name__ == "__main__":
             paleta=a.paleta, escala=a.escala, azimut=a.azimut, exag=a.exag, grosor=a.grosor, fondo=a.fondo, leyenda=a.leyenda, lado=a.lado,
             ancho=a.ancho, muestras=a.muestras, gpu=a.gpu, blender=a.blender, factor=a.factor, phi=a.phi, luz=a.luz, mostrar=False,
             pueblos=a.pueblos, picos=a.picos, montanas=a.montanas, red_densa=a.red_densa, orden_min=a.orden_min, perfil=not a.sin_perfil,
-            nombre_rio=a.nombre_rio)
+            nombre_rio=a.nombre_rio, nacientes=a.nacientes)
