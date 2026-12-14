@@ -56,7 +56,9 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="densa
                       nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas, cubre=cubre, hueco=hueco)
 
 
-def mostrar(carpeta="salidas_hidro"):
+def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
+    """cuencas / red_densa: enlace de Drive o ruta de tu archivo de cuencas y de tu red densa. Si se dan, el panel los trae ya puestos
+    y la lista de cuencas sale cargada al abrirlo, como la de provincias."""
     import ipywidgets as W
     from IPython.display import display, Image as IPImage, clear_output
     import relieve as rl, mapa_hidro as mh
@@ -67,14 +69,15 @@ def mostrar(carpeta="salidas_hidro"):
     # zona: provincia o cuenca completa
     tb_zona = W.ToggleButtons(options=[("Provincia", "provincia"), ("Cuenca completa", "cuenca")], description="Zona",
                               style={"description_width": "130px", "button_width": "150px"})
-    t_cue = W.Text(value="", description="Cuencas", placeholder="enlace de Drive del .gpkg de cuencas o ruta /content/drive/MyDrive/…",
-                   layout=ancho(), style=est)
+    t_cue = W.Text(value=str(cuencas or "").strip(), description="Cuencas", placeholder="enlace de Drive del .gpkg de cuencas o ruta /content/drive/MyDrive/…",
+                   layout=ancho(), style=est, continuous_update=False)
     b_cue = W.Button(description="Cargar cuencas", icon="refresh", layout=W.Layout(width="160px"))
-    dd_cue = W.Dropdown(options=[], description="Cuenca", layout=ancho(), style=est)
+    SIN_CUE = [("— pega arriba el enlace de tus cuencas y se carga la lista —", None)]
+    dd_cue = W.Dropdown(options=SIN_CUE, value=None, description="Cuenca", layout=ancho(), style=est)
     cb_solo = W.Checkbox(value=True, description="Solo cuencas con nombre de río", indent=False)
     cb_cubre = W.Checkbox(value=True, description="Área y provincias que cubre (en pequeño bajo el título)", indent=False)
     lbl_cue = W.HTML("<span style='font:11px sans-serif;color:#777'>Pega el enlace de Drive de tu archivo de cuencas (compartido como «Cualquier "
-                     "persona con el enlace») o su ruta y pulsa «Cargar cuencas». La lista va de la más pequeña a la más grande. El mapa, el "
+                     "persona con el enlace») o su ruta: la lista se carga sola y se despliega como la de provincias (el botón la vuelve a cargar). La lista va de la más pequeña a la más grande. El mapa, el "
                      "río principal y su perfil se hacen con la cuenca completa, aunque pase por varias provincias.</span>")
     caja_cue = W.VBox([W.HBox([t_cue, b_cue]), W.HBox([dd_cue, cb_solo]), cb_cubre, lbl_cue])
     estado_cue = dict(ruta=None)
@@ -84,25 +87,29 @@ def mostrar(carpeta="salidas_hidro"):
         with out:
             try:
                 estado_cue["ruta"] = cu.obtener(t_cue.value.strip(), "trabajo_hidro")
-                dd_cue.options = cu.lista(estado_cue["ruta"], solo_rios=cb_solo.value)
-                if dd_cue.options: dd_cue.value = dd_cue.options[0][1]          # la más pequeña
-                print(f"{len(dd_cue.options)} cuencas cargadas; la primera es la más pequeña.")
+                ops = cu.lista(estado_cue["ruta"], solo_rios=cb_solo.value)
+                dd_cue.options = ops or SIN_CUE; dd_cue.value = dd_cue.options[0][1]          # la más pequeña
+                dd_cue.description = f"Cuenca ({len(ops)})"
+                print(f"{len(ops)} cuencas cargadas; la primera es la más pequeña.")
             except BaseException as e:
                 if isinstance(e, KeyboardInterrupt): raise
+                estado_cue["ruta"] = None; dd_cue.options = SIN_CUE; dd_cue.description = "Cuenca"
                 print("No se pudieron leer las cuencas:", str(e)[:400])
     b_cue.on_click(cargar_cuencas)
+    t_cue.observe(lambda c: cargar_cuencas() if c["new"].strip() else None, names="value")     # al pegar el enlace (Enter o clic fuera)
     cb_solo.observe(lambda _: cargar_cuencas() if estado_cue["ruta"] else None, names="value")
 
     def cambia_zona(_):
         es_cue = tb_zona.value == "cuenca"
         caja_cue.layout.display = "" if es_cue else "none"; dd_prov.layout.display = "none" if es_cue else ""
+        if es_cue and not estado_cue["ruta"] and t_cue.value.strip(): cargar_cuencas()
     tb_zona.observe(cambia_zona, names="value")
     tb_tipo = W.ToggleButtons(options=[("3D (Blender)", "3d"), ("2D rápido", "2d")], description="Tipo", style={"description_width": "130px", "button_width": "150px"})
     dd_dem = W.Dropdown(options=list(DEMS.items()), value="terrarium", description="Relieve (DEM)", layout=ancho(), style=est)
     dd_cal = W.Dropdown(options=list(CALIDAD_3D), description="Calidad", layout=ancho(), style=est)
     # agua
     dd_rios = W.Dropdown(options=list(RIOS.items()), value="densa", description="Ríos", layout=ancho(), style=est)
-    t_red = W.Text(value="", description="Red densa", placeholder="enlace de Drive del .gpkg o ruta /content/drive/MyDrive/…", layout=ancho(), style=est)
+    t_red = W.Text(value=str(red_densa or "").strip(), description="Red densa", placeholder="enlace de Drive del .gpkg o ruta /content/drive/MyDrive/…", layout=ancho(), style=est)
     b_drive = W.Button(description="Montar mi Drive", icon="hdd-o", layout=W.Layout(width="160px"))
     lbl_red = W.HTML("<span style='font:11px sans-serif;color:#777'>Pega el enlace de Drive de tu red densa (compartida como «Cualquier persona con el "
                      "enlace»; se baja una vez por sesión) o monta tu Drive y pega la ruta del archivo. El orden de Strahler se calcula una vez para "
@@ -264,6 +271,7 @@ def mostrar(carpeta="salidas_hidro"):
                     tb_zona, dd_prov, caja_cue, tb_tipo, dd_dem, dd_cal, caja_agua, caja_rel, caja_3d, dd_fondo, cp_fondo, t_tit, t_nom, t_aut, capas_caja, html_gpu,
                     W.HBox([cb_cpu, cb_desc]), b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     cambia_zona(None); display(panel)
+    if t_cue.value.strip(): cargar_cuencas()                                  # lista de cuencas lista al abrir el panel
     return dict(provincia=dd_prov, zona=tb_zona, cuencas=t_cue, cargar_cuencas=cargar_cuencas, cuenca=dd_cue, solo_rios=cb_solo, cubre=cb_cubre, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
                 agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, tramos_rotos=dd_hueco, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
                           perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac),

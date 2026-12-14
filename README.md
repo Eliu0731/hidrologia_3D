@@ -48,7 +48,7 @@ Junto a cada mapa se escriben dos archivos:
 3. **Panel para generar mapas** (`panel_hidro.mostrar()`), con su barra de progreso.
 
 En el panel se elige:
-- la **zona**: una provincia (las 32) o una **cuenca completa** de tu archivo de cuencas (pega su enlace y pulsa «Cargar cuencas»), el tipo (3D o 2D), el relieve y la calidad;
+- la **zona**: una provincia (las 32) o una **cuenca completa** de tu archivo de cuencas (pega su enlace: la lista se carga sola y se despliega como la de provincias; con el campo `CUENCAS` de la celda del panel sale cargada al abrirlo), el tipo (3D o 2D), el relieve y la calidad;
 - el **agua**: fuente de los ríos (primero tu red densa con su enlace o ruta, el orden mínimo a dibujar y cuánto completar los tramos rotos; como opción, HydroSHEDS HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo, su nombre (vacío = automático) y la leyenda;
 - el **relieve**: paleta, escala de color (del país o de la provincia), sombreado y dirección de la luz;
 - en el 3D: exageración, inclinación de la cámara y luz (sol o HDRI);
