@@ -23,7 +23,7 @@ LAGOS_HS = "hydrolakes_espanola.gpkg"
 RIOS_DEM = os.path.join(DATOS, "rios_dem_espanola.gpkg")
 ESCORRENTIA = 0.02            # m³/s por km² de cuenca (≈ 20 L/s/km², media de RD) para estimar el caudal de la red derivada del relieve
 CREDITOS = {"hydrorivers": "ríos: HydroSHEDS HydroRIVERS", "dem": "ríos: derivados del relieve (SRTM)",
-            "hydrolakes": "lagos: HydroSHEDS HydroLAKES", "osm": "lagos: OpenStreetMap"}
+            "hydrolakes": "lagos: HydroSHEDS HydroLAKES", "osm": "lagos: OpenStreetMap", "densa": "ríos: red densa propia, orden de Strahler"}
 
 
 def _buscar(nombre, trabajo):
@@ -176,6 +176,26 @@ def lagos(geom, fuente="hydrolakes", trabajo="trabajo_hidro", etiqueta="prov", p
 CAJA_ISLA = (-74.55, 17.40, -68.25, 20.05)
 
 
+def dem_isla(res=90, z=11, trabajo="trabajo_hidro"):
+    """Relieve AWS Terrarium (SRTM) de toda La Española en EPSG:32619 a `res` m, en caché. Devuelve (alturas, X0, Y1)."""
+    from rasterio.transform import from_origin
+    from rasterio.warp import reproject, Resampling
+    from pyproj import Transformer
+    import relieve as rl
+    t = Transformer.from_crs(4326, EPSG, always_xy=True)
+    xs, ys = t.transform([CAJA_ISLA[0], CAJA_ISLA[2], CAJA_ISLA[0], CAJA_ISLA[2]], [CAJA_ISLA[1], CAJA_ISLA[1], CAJA_ISLA[3], CAJA_ISLA[3]])
+    X0, X1 = math.floor(min(xs) / res) * res, math.ceil(max(xs) / res) * res; Y0, Y1 = math.floor(min(ys) / res) * res, math.ceil(max(ys) / res) * res
+    W, H = int((X1 - X0) / res), int((Y1 - Y0) / res); tf = from_origin(X0, Y1, res, res)
+    cache = os.path.join(trabajo, f"isla_dem_{res}m.npy"); os.makedirs(trabajo, exist_ok=True)
+    if os.path.exists(cache): return np.load(cache), X0, Y1
+    print(f"relieve de la isla: Terrarium z{z} -> rejilla {W}×{H} a {res} m", flush=True)
+    mos, tf_m = rl._terrarium(CAJA_ISLA, z)
+    dem = np.full((H, W), np.nan, np.float32)
+    reproject(mos, dem, src_transform=tf_m, src_crs="EPSG:3857", dst_transform=tf, dst_crs=f"EPSG:{EPSG}", resampling=Resampling.average, dst_nodata=np.nan)
+    del mos; np.save(cache, dem)
+    return dem, X0, Y1
+
+
 def red_desde_dem(salida=RIOS_DEM, res=90, umbral_km2=2.0, z=11, trabajo="trabajo_hidro"):
     """Traza la red de ríos de toda La Española sobre el relieve AWS Terrarium (SRTM): relleno de depresiones, direcciones D8 y área
     acumulada (pysheds), y tramos con al menos `umbral_km2` de cuenca (más denso que HydroRIVERS, que empieza en 10 km²). Se hace para toda la isla
@@ -196,18 +216,7 @@ def red_desde_dem(salida=RIOS_DEM, res=90, umbral_km2=2.0, z=11, trabajo="trabaj
         from pysheds.sgrid import sGrid as Grid
         from pysheds.sview import Raster, ViewFinder
     if not hasattr(np, "in1d"): np.in1d = lambda a, b, **kw: np.isin(np.ravel(a), b, **kw)   # pysheds aún usa np.in1d (quitado en NumPy 2.4)
-    t = Transformer.from_crs(4326, EPSG, always_xy=True)
-    xs, ys = t.transform([CAJA_ISLA[0], CAJA_ISLA[2], CAJA_ISLA[0], CAJA_ISLA[2]], [CAJA_ISLA[1], CAJA_ISLA[1], CAJA_ISLA[3], CAJA_ISLA[3]])
-    X0, X1 = math.floor(min(xs) / res) * res, math.ceil(max(xs) / res) * res; Y0, Y1 = math.floor(min(ys) / res) * res, math.ceil(max(ys) / res) * res
-    W, H = int((X1 - X0) / res), int((Y1 - Y0) / res); tf = from_origin(X0, Y1, res, res)
-    cache = os.path.join(trabajo, f"isla_dem_{res}m.npy"); os.makedirs(trabajo, exist_ok=True)
-    if os.path.exists(cache): dem = np.load(cache)
-    else:
-        print(f"relieve de la isla: Terrarium z{z} -> rejilla {W}×{H} a {res} m", flush=True)
-        mos, tf_m = rl._terrarium(CAJA_ISLA, z)
-        dem = np.full((H, W), np.nan, np.float32)
-        reproject(mos, dem, src_transform=tf_m, src_crs="EPSG:3857", dst_transform=tf, dst_crs=f"EPSG:{EPSG}", resampling=Resampling.average, dst_nodata=np.nan)
-        del mos; np.save(cache, dem)
+    dem, X0, Y1 = dem_isla(res, z, trabajo); H, W = dem.shape; tf = from_origin(X0, Y1, res, res)
     # mar = lo que está a 0 m o menos y toca el borde (el lago Enriquillo, bajo el nivel del mar, queda como tierra)
     bajo = ~(dem > 0.5); lab, _ = ndi.label(bajo)
     borde = np.unique(np.concatenate([lab[0], lab[-1], lab[:, 0], lab[:, -1]])); borde = borde[borde > 0]

@@ -4,14 +4,16 @@ lagos y relieve sombreado) en 3D o en 2D, al estilo de los «Hydrologic map» de
     import panel_hidro as ph
     ph.mostrar()
 
-No hace falta ninguna cuenta. Ríos: HydroSHEDS HydroRIVERS (se descarga una vez por sesión) o la red derivada del relieve que trae el repositorio.
+No hace falta ninguna cuenta. Ríos: tu red densa propia (enlace de Drive o ruta; orden de Strahler), HydroSHEDS HydroRIVERS (se descarga una vez por sesión) o la red derivada del relieve que trae el repositorio.
 Lagos: HydroSHEDS HydroLAKES u OpenStreetMap. Relieve: AWS Terrarium (como Milos), Copernicus GLO-30 o GEM-15. Límites: IGN (provincias.gpkg).
 Blender usa siempre la GPU cuando la sesión la tiene; sin GPU, el 3D se detiene antes de instalar Blender salvo que se marque «Permitir CPU»."""
 import os, subprocess, time, traceback
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 DEMS = {"SRTM / AWS Terrarium (~20 m, como Milos)": "terrarium", "Copernicus GLO-30 (30 m)": "cop30", "GEM-15 de Google (15 m, más detalle)": "gem15"}
-RIOS = {"HydroSHEDS HydroRIVERS (caudal medio, como Milos)": "hydrorivers", "Derivados del relieve (sin descarga)": "dem", "Sin ríos": None}
+RIOS = {"Red densa propia (grosor según el orden de Strahler)": "densa", "HydroSHEDS HydroRIVERS (caudal medio, como Milos)": "hydrorivers",
+        "Derivados del relieve (sin descarga)": "dem", "Sin ríos": None}
+ORDENES = [("todos (desde el orden 1)", 1), ("desde el orden 2", 2), ("desde el orden 3", 3), ("desde el orden 4", 4), ("desde el orden 5", 5)]
 LAGOS = {"HydroSHEDS HydroLAKES (como Milos)": "hydrolakes", "OpenStreetMap (embalses y lagunas ≥ 5 ha)": "osm", "Sin lagos": None}
 DENSIDAD = [("todos los tramos", None), ("cuencas ≥ 25 km²", 25), ("cuencas ≥ 50 km²", 50), ("cuencas ≥ 100 km²", 100),
             ("cuencas ≥ 250 km²", 250), ("solo ríos grandes (≥ 500 km²)", 500)]
@@ -38,7 +40,7 @@ MSG_SIN_GPU = ("Esta sesión de Colab no tiene GPU y el mapa 3D usa Blender, que
 def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, grosor=1.0,
                 paleta="milos", escala="pais", azimut=315, exag=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
-                carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol"):
+                carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True):
     """Genera UN mapa y devuelve [imagen, GeoTIFF del DEM, GeoPackage de ríos y lagos]. tipo: "3d" (Blender) o "2d" (rápido).
     gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_hidro as mh
@@ -48,7 +50,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydro
                       exag=exag, grosor=grosor, titulo=titulo, nombre=nombre, autor=autor, fondo=fondo, leyenda=leyenda, lado=lado,
                       ancho=ancho or 1800, muestras=muestras or 16, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
                       carpeta=carpeta, trabajo=trabajo, progreso=progreso, mostrar=False, pueblos=pueblos, picos=picos, montanas=montanas,
-                      carpeta_datos=carpeta_datos)
+                      carpeta_datos=carpeta_datos, red_densa=red_densa, orden_min=orden_min, perfil=perfil, resaltar=resaltar)
 
 
 def mostrar(carpeta="salidas_hidro"):
@@ -63,14 +65,36 @@ def mostrar(carpeta="salidas_hidro"):
     dd_dem = W.Dropdown(options=list(DEMS.items()), value="terrarium", description="Relieve (DEM)", layout=ancho, style=est)
     dd_cal = W.Dropdown(options=list(CALIDAD_3D), description="Calidad", layout=ancho, style=est)
     # agua
-    dd_rios = W.Dropdown(options=list(RIOS.items()), value="hydrorivers", description="Ríos", layout=ancho, style=est)
+    dd_rios = W.Dropdown(options=list(RIOS.items()), value="densa", description="Ríos", layout=ancho, style=est)
+    t_red = W.Text(value="", description="Red densa", placeholder="enlace de Drive del .gpkg o ruta /content/drive/MyDrive/…", layout=ancho, style=est)
+    b_drive = W.Button(description="Montar mi Drive", icon="hdd-o", layout=W.Layout(width="160px"))
+    lbl_red = W.HTML("<span style='font:11px sans-serif;color:#777'>Pega el enlace de Drive de tu red densa (compartida como «Cualquier persona con el "
+                     "enlace»; se baja una vez por sesión) o monta tu Drive y pega la ruta del archivo. El orden de Strahler se calcula una vez para "
+                     "toda la red.</span>")
+    dd_orden = W.Dropdown(options=ORDENES, value=1, description="Orden mínimo", layout=ancho, style=est)
+    caja_red = W.VBox([W.HBox([t_red, b_drive]), lbl_red, dd_orden])
     dd_dens = W.Dropdown(options=DENSIDAD, value=None, description="Densidad", layout=ancho, style=est)
+
+    def montar(_):
+        try:
+            from google.colab import drive
+            drive.mount("/content/drive"); t_red.placeholder = "ruta: /content/drive/MyDrive/…/Red densa_rios.gpkg"
+        except ImportError: print("Montar Drive solo funciona dentro de Colab.")
+    b_drive.on_click(montar)
+
+    def cambia_rios(_):
+        es_densa = dd_rios.value == "densa"
+        caja_red.layout.display = "" if es_densa else "none"; dd_dens.layout.display = "none" if es_densa else ""
+    dd_rios.observe(cambia_rios, names="value"); cambia_rios(None)
     sl_gro = W.FloatSlider(value=1.0, min=0.25, max=3.0, step=0.25, description="Grosor de ríos", readout_format=".2f", layout=ancho, style=est)
     dd_lagos = W.Dropdown(options=list(LAGOS.items()), value="hydrolakes", description="Lagos", layout=ancho, style=est)
-    cb_ley = W.Checkbox(value=False, description="Leyenda de caudal (m³/s)", indent=False)
-    lbl_agua = W.HTML("<span style='font:11px sans-serif;color:#777'>El grosor de cada río sigue su caudal medio (HydroRIVERS) o, en la red "
-                      "derivada del relieve, un caudal estimado por su cuenca. HydroSHEDS (≈1 GB) se descarga una sola vez por sesión.</span>")
-    caja_agua = W.VBox([titulo_caja("Agua"), dd_rios, dd_dens, sl_gro, dd_lagos, cb_ley, lbl_agua])
+    cb_ley = W.Checkbox(value=True, description="Leyenda de grosores (orden de Strahler o caudal)", indent=False)
+    cb_perfil = W.Checkbox(value=True, description="Perfil longitudinal del río principal", indent=False)
+    cb_resaltar = W.Checkbox(value=True, description="Resaltar el río principal en el mapa", indent=False)
+    lbl_agua = W.HTML("<span style='font:11px sans-serif;color:#777'>Con la red densa, el grosor sigue el orden de Strahler; con HydroRIVERS, el caudal "
+                      "medio; con la red del relieve, un caudal estimado por su cuenca. HydroSHEDS (≈1 GB) se descarga una sola vez por sesión. El río "
+                      "principal es el de recorrido más largo dentro de la provincia; su perfil sale bajo el mapa y aparte en PNG y CSV.</span>")
+    caja_agua = W.VBox([titulo_caja("Agua"), dd_rios, caja_red, dd_dens, sl_gro, dd_lagos, W.HBox([cb_perfil, cb_resaltar]), cb_ley, lbl_agua])
     # relieve
     dd_pal = W.Dropdown(options=[(v, k) for k, v in mh.NOMBRES_PALETA.items()], value="milos", description="Paleta", layout=ancho, style=est)
     dd_esc = W.Dropdown(options=[("Del país (misma altura, mismo color)", "pais"), ("De la provincia (más contraste)", "provincia")],
@@ -156,7 +180,8 @@ def mostrar(carpeta="salidas_hidro"):
                                    autor=t_aut.value.strip() or None, fondo=fondo, leyenda=cb_ley.value, progreso=prog,
                                    blender=estado["blender"], gpu=bool(estado["gpu"]), carpeta=carpeta,
                                    pueblos=(n_pue.value if cb_pueblos.value else 0), picos=(n_pic.value if cb_picos.value else 0),
-                                   montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value)
+                                   montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
+                                   red_densa=t_red.value.strip() or None, orden_min=dd_orden.value, perfil=cb_perfil.value, resaltar=cb_resaltar.value)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -175,16 +200,17 @@ def mostrar(carpeta="salidas_hidro"):
         with out:
             if hist.value:
                 base = os.path.splitext(os.path.join(carpeta, hist.value))[0]
-                descargar([os.path.join(carpeta, hist.value), base + "_dem.tif", base + "_agua.gpkg"])
+                descargar([os.path.join(carpeta, hist.value), base + "_dem.tif", base + "_agua.gpkg", base + "_perfil.png", base + "_perfil.csv"])
     b_redesc.on_click(redescargar); refrescar_hist()
     panel = W.VBox([W.HTML("<h3>Mapas hidrológicos por provincia</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia, el tipo de mapa, "
                            "los ríos y lagos y las capas que quieras, y pulsa <b>Generar mapa</b>. Cada mapa trae también el DEM recortado en GeoTIFF y "
-                           "los ríos y lagos en GeoPackage. Puedes repetir con otra provincia las veces que quieras.</div>"),
+                           "los ríos y lagos en GeoPackage (y el perfil del río principal en PNG y CSV). Puedes repetir con otra provincia las veces que quieras.</div>"),
                     dd_prov, tb_tipo, dd_dem, dd_cal, caja_agua, caja_rel, caja_3d, dd_fondo, cp_fondo, t_tit, t_nom, t_aut, capas_caja, html_gpu,
                     W.HBox([cb_cpu, cb_desc]), b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     display(panel)
     return dict(provincia=dd_prov, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
-                agua=dict(rios=dd_rios, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley),
+                agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
+                          perfil=cb_perfil, resaltar=cb_resaltar),
                 relieve=dict(paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),
                 estilo=dict(exageracion=sl_fac, camara=sl_phi, luz=dd_luz, fondo=dd_fondo, color_propio=cp_fondo),
                 textos=dict(titulo=t_tit, nombre=t_nom, autor=t_aut),

@@ -2,14 +2,15 @@
 
 [![Abrir en Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/Eliu0731/hidrologia_3D/blob/main/hidrologia_3d_colab.ipynb)
 
-Mapas por provincia de los **ríos, lagos y el relieve** de la República Dominicana. Cada río se dibuja con un **grosor que sigue su caudal medio**, sobre un relieve sombreado en tintas hipsométricas (verde → ocre → marrón → gris claro), con los lagos y embalses en azul oscuro. Los límites son los oficiales del IGN. Sigue el mismo diseño de trabajo que [masterrelieve3d](https://github.com/Eliu0731/masterrelieve3d) y [3dCobertura](https://github.com/Eliu0731/3dCobertura): un cuaderno de Colab con un panel, Blender en GPU y créditos con el autor.
+Mapas por provincia de los **ríos, lagos y el relieve** de la República Dominicana. Cada río se dibuja con un **grosor que sigue su orden de Strahler** (con una red densa de ríos propia) o su **caudal medio** (HydroRIVERS), sobre un relieve sombreado en tintas hipsométricas (verde → ocre → marrón → gris claro), con los lagos y embalses en azul oscuro. Los límites son los oficiales del IGN. Sigue el mismo diseño de trabajo que [masterrelieve3d](https://github.com/Eliu0731/masterrelieve3d) y [3dCobertura](https://github.com/Eliu0731/3dCobertura): un cuaderno de Colab con un panel, Blender en GPU y créditos con el autor.
 
 Es una réplica en Python de los «Hydrologic map» de Milos Popovic ([3d-river-maps](https://github.com/milos-agathon/3d-river-maps)), escritos en R con HydroSHEDS, `elevatr` y `rayshader`.
 
 Composición, como la de Milos:
 - **Título** arriba a la izquierda: «Mapa hidrológico» y el nombre de la provincia en mayúsculas.
 - **Créditos** abajo a la izquierda: autor e inspiración, y en otra línea las fuentes de datos.
-- **Leyenda de caudal** opcional abajo a la derecha.
+- **Leyenda de grosores** (orden de Strahler o caudal).
+- **Perfil longitudinal del río principal** bajo el mapa, con el río resaltado en azul claro.
 - Fondo crema por defecto.
 
 Hay dos tipos de mapa:
@@ -17,6 +18,11 @@ Hay dos tipos de mapa:
 - **2D rápido** (`mapa_hidro.generar(..., tipo="2d")`): en segundos y sin GPU.
 
 ## Datos
+- **Red densa propia** (recomendada): cualquier capa de líneas de ríos (GeoPackage, shapefile en zip o GeoJSON), por ejemplo la que sale de QGIS, SAGA o GRASS sobre un DEM. En el panel se pega su **enlace de Google Drive** (compartido como «Cualquier persona con el enlace»; se baja una vez por sesión con `gdown`) o, con Drive montado, su ruta. `red_densa.py`:
+  - une los extremos de los tramos (tolerancia 1 m) y toma el sentido del agua del sentido de las líneas; si no es coherente, lo saca del relieve (en cada red conectada el agua sale por el extremo más bajo);
+  - calcula el **orden de Strahler** sobre la red **completa**, no sobre el recorte de la provincia, para que un río que llega de otra provincia traiga su orden real; lo guarda en caché con los km aguas arriba de cada tramo;
+  - elige el **río principal** de la provincia: el recorrido más largo **dentro** de la provincia siguiendo el agua (así no gana un río que solo hace de frontera);
+  - su **perfil longitudinal** sale del DEM del mapa: la línea fina es el DEM tal cual y la gruesa, el perfil corregido para que no suba nunca aguas abajo (quita puentes, árboles y celdas mezcladas con las laderas).
 - **Ríos**: [HydroSHEDS HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers). El grosor sigue `DIS_AV_CMS` (caudal medio, m³/s) en escala logarítmica de 0,03 a 100 m³/s. Se descarga la primera vez (≈1 GB, una vez por sesión) y se recorta a La Española en `trabajo_hidro/`.
   - Si el servidor de HydroSHEDS no responde, el mapa usa la **red derivada del relieve** que trae el repositorio (`datos/rios_dem_espanola.gpkg`). Se calculó con `pysheds` sobre SRTM a 90 m (cuencas ≥ 2 km², sin el mar ni el fondo del lago Enriquillo), con un caudal estimado de 0,02 m³/s por km² de cuenca. Los créditos dicen cuál se usó.
 - **Lagos**: [HydroSHEDS HydroLAKES v1.0](https://www.hydrosheds.org/products/hydrolakes), u OpenStreetMap (embalses y lagunas de 5 ha o más) como alternativa.
@@ -26,7 +32,8 @@ Hay dos tipos de mapa:
 
 Junto a cada mapa se escriben dos archivos:
 - el **DEM recortado** en **GeoTIFF** (`_dem.tif`, EPSG:32619);
-- los **ríos y lagos** del mapa en **GeoPackage** (`_agua.gpkg`, capa `rios` con `caudal_m3s` y `cuenca_km2`, capa `lagos` con `area_km2`).
+- los **ríos y lagos** del mapa en **GeoPackage** (`_agua.gpkg`: capa `rios` con `strahler` y `longitud_km` en la red densa, o `caudal_m3s` y `cuenca_km2`; capa `lagos` con `area_km2`; capa `rio_principal`);
+- el **perfil longitudinal** del río principal como imagen (`_perfil.png`) y tabla (`_perfil.csv`: distancia, altura del DEM y altura corregida).
 
 ## Uso
 **Colab:** abre `hidrologia_3d_colab.ipynb` con el botón de arriba y ejecuta las celdas **1 a 3** en orden:
@@ -36,7 +43,7 @@ Junto a cada mapa se escriben dos archivos:
 
 En el panel se elige:
 - la provincia (las 32), el tipo (3D o 2D), el relieve y la calidad;
-- el **agua**: fuente de los ríos, densidad (todos los tramos o solo los de cuencas grandes), grosor, lagos y leyenda de caudal;
+- el **agua**: fuente de los ríos (red densa con su enlace o ruta y el orden mínimo a dibujar; HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo y la leyenda;
 - el **relieve**: paleta, escala de color (del país o de la provincia), sombreado y dirección de la luz;
 - en el 3D: exageración, inclinación de la cámara y luz (sol o HDRI);
 - el **fondo**, título, nombre, elaboración y las **capas**: pueblos, picos, montañas y ríos.
@@ -48,7 +55,8 @@ El 3D usa **siempre la GPU** cuando la sesión la tiene, y por eso el cuaderno s
 **Python:**
 ```python
 import mapa_hidro as mh
-mh.generar("Peravia", tipo="2d", leyenda=True)                    # devuelve [imagen, _dem.tif, _agua.gpkg]
+mh.generar("Peravia", tipo="2d", leyenda=True)                    # devuelve [imagen, _dem.tif, _agua.gpkg, _perfil.png, _perfil.csv]
+mh.generar("Peravia", rios="densa", red_densa="https://drive.google.com/file/d/…/view", orden_min=2, leyenda=True, pueblos=6, picos=4)
 mh.generar("Peravia", tipo="3d", blender=mh.instalar_blender(), gpu=True, ancho=3000, muestras=32,
            rios="hydrorivers", lagos="hydrolakes", min_cuenca=25, grosor=1.0, paleta="milos", pueblos=6, picos=4)
 ```
