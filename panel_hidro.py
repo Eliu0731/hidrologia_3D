@@ -71,7 +71,7 @@ def mostrar(carpeta="salidas_hidro"):
     b_cue = W.Button(description="Cargar cuencas", icon="refresh", layout=W.Layout(width="160px"))
     dd_cue = W.Dropdown(options=[], description="Cuenca", layout=ancho(), style=est)
     cb_solo = W.Checkbox(value=True, description="Solo cuencas con nombre de río", indent=False)
-    cb_cubre = W.Checkbox(value=True, description="Provincias que cubre (en pequeño bajo el título)", indent=False)
+    cb_cubre = W.Checkbox(value=True, description="Área y provincias que cubre (en pequeño bajo el título)", indent=False)
     lbl_cue = W.HTML("<span style='font:11px sans-serif;color:#777'>Pega el enlace de Drive de tu archivo de cuencas (compartido como «Cualquier "
                      "persona con el enlace») o su ruta y pulsa «Cargar cuencas». La lista va de la más pequeña a la más grande. El mapa, el "
                      "río principal y su perfil se hacen con la cuenca completa, aunque pase por varias provincias.</span>")

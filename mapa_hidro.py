@@ -138,7 +138,10 @@ def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hy
         if not (nombre_rio or "").strip(): nombre_rio = cu.rio(ruta_c, cuenca)       # la cuenca del río Dulce -> su río principal es el Dulce
         try: cubre = cu.texto_provincias(cu.provincias(geom))
         except Exception as e: cubre = ""; print("  (no se pudo ver qué provincias cubre:", repr(e)[:120], ")")
-        if cubre: print(" ", cubre)
+        area = geom.area / 1e6
+        cubre = (f"Área de la cuenca: {area:,.1f} km²" if area < 100 else f"Área de la cuenca: {area:,.0f} km²").replace(",", " ").replace(".", ",") \
+            + ("\n" + cubre if cubre else "")
+        print(" ", cubre.replace("\n", " | "))
         print(f"{provincia}: {geom.area / 1e6:,.0f} km²".replace(",", " "))
     else:
         P(0.03, "Leyendo el límite de la provincia (IGN)…")
@@ -394,9 +397,12 @@ def componer(mapa, titulo, nombre, pie, fondo=None, encima=None, leyenda=None, p
     fs = fuente("Serif", 58 * S); subl = []
     if sub:
         tope = max(tmp.textlength(nombre, font=f2), 0.85 * mw)
-        for parte in sub.split(" · "):
-            if subl and tmp.textlength(subl[-1] + " · " + parte, font=fs) <= tope: subl[-1] += " · " + parte
-            else: subl.append(parte)
+        for renglon in sub.split("\n"):                      # cada renglón empieza línea nueva; los largos se parten en los « · »
+            nuevo = True
+            for parte in renglon.split(" · "):
+                if subl and not nuevo and tmp.textlength(subl[-1] + " · " + parte, font=fs) <= tope: subl[-1] += " · " + parte
+                else: subl.append(parte)
+                nuevo = False
     tw = int(max([tmp.textlength(titulo, font=f1), tmp.textlength(nombre, font=f2)] + [tmp.textlength(l, font=fs) for l in subl])) + int(40 * S)
     th = int(360 * S) + int(80 * S) * len(subl)
     fp = fuente("Serif", 46 * S); lineas = pie.split("\n")
@@ -649,7 +655,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
     grosor: multiplica el grosor de los ríos. titulo / nombre: las dos líneas del título («Mapa hidrológico» y la provincia).
     Solo 3D: factor (exageración del relieve), phi (inclinación de la cámara), luz ("sol" o "hdri"). Capas: pueblos, picos, montanas (cuántos).
     rios="densa": red densa propia (red_densa = enlace de Drive o ruta), grosor según el orden de Strahler, solo desde orden_min.
-    cubre: con una cuenca, escribe en pequeño bajo el título qué provincias cubre y qué parte de la cuenca cae en cada una.
+    cubre: con una cuenca, escribe en pequeño bajo el título su área y qué provincias cubre (y qué parte de la cuenca cae en cada una).
     perfil: añade bajo el mapa el perfil longitudinal del río principal (y lo guarda aparte en PNG y CSV); resaltar: lo pinta en azul claro."""
     P = progreso or (lambda f, t="": None)
     autor = autor or rl.AUTOR
