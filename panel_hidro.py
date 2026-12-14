@@ -13,6 +13,7 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 DEMS = {"SRTM / AWS Terrarium (~20 m, como Milos)": "terrarium", "Copernicus GLO-30 (30 m)": "cop30", "GEM-15 de Google (15 m, más detalle)": "gem15"}
 RIOS = {"Red densa propia (grosor según el orden de Strahler)": "densa", "HydroSHEDS HydroRIVERS (caudal medio, como Milos)": "hydrorivers",
         "Derivados del relieve (sin descarga)": "dem", "Sin ríos": None}
+HUECOS = [("no tocar la red", 0.0), ("huecos de hasta 25 m", 25.0), ("huecos de hasta 75 m", 75.0), ("huecos de hasta 150 m", 150.0)]
 ORDENES = [("todos (desde el orden 1)", 1), ("desde el orden 2", 2), ("desde el orden 3", 3), ("desde el orden 4", 4), ("desde el orden 5", 5)]
 LAGOS = {"HydroSHEDS HydroLAKES (como Milos)": "hydrolakes", "OpenStreetMap (embalses y lagunas ≥ 5 ha)": "osm", "Sin lagos": None}
 DENSIDAD = [("todos los tramos", None), ("cuencas ≥ 25 km²", 25), ("cuencas ≥ 50 km²", 50), ("cuencas ≥ 100 km²", 100),
@@ -41,7 +42,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydro
                 paleta="milos", escala="pais", azimut=315, exag=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
                 carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos",
-                cuenca=None, cuencas=None, cubre=True):
+                cuenca=None, cuencas=None, cubre=True, hueco=75.0):
     """Genera UN mapa y devuelve [imagen, GeoTIFF del DEM, GeoPackage de ríos y lagos]. tipo: "3d" (Blender) o "2d" (rápido).
     gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_hidro as mh
@@ -52,7 +53,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydro
                       ancho=ancho or 1800, muestras=muestras or 16, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
                       carpeta=carpeta, trabajo=trabajo, progreso=progreso, mostrar=False, pueblos=pueblos, picos=picos, montanas=montanas,
                       carpeta_datos=carpeta_datos, red_densa=red_densa, orden_min=orden_min, perfil=perfil, resaltar=resaltar,
-                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas, cubre=cubre)
+                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas, cubre=cubre, hueco=hueco)
 
 
 def mostrar(carpeta="salidas_hidro"):
@@ -107,7 +108,10 @@ def mostrar(carpeta="salidas_hidro"):
                      "enlace»; se baja una vez por sesión) o monta tu Drive y pega la ruta del archivo. El orden de Strahler se calcula una vez para "
                      "toda la red.</span>")
     dd_orden = W.Dropdown(options=ORDENES, value=1, description="Orden mínimo", layout=ancho(), style=est)
-    caja_red = W.VBox([W.HBox([t_red, b_drive]), lbl_red, dd_orden])
+    dd_hueco = W.Dropdown(options=HUECOS, value=75.0, description="Tramos rotos", layout=ancho(), style=est)
+    lbl_hueco = W.HTML("<span style='font:11px sans-serif;color:#777'>Une con un tramo recto cada río cortado con el río al que llega, si el "
+                       "hueco no pasa de esa distancia y el tramo apunta hacia él (las nacientes no se tocan).</span>")
+    caja_red = W.VBox([W.HBox([t_red, b_drive]), lbl_red, dd_orden, dd_hueco, lbl_hueco])
     dd_dens = W.Dropdown(options=DENSIDAD, value=None, description="Densidad", layout=ancho(), style=est)
 
     def montar(_):
@@ -229,7 +233,7 @@ def mostrar(carpeta="salidas_hidro"):
                                    montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
                                    red_densa=t_red.value.strip() or None, orden_min=dd_orden.value, perfil=cb_perfil.value, resaltar=cb_resaltar.value,
                                    nombre_rio=t_rio.value.strip() or None, nacientes=(1 if cb_nac.value else 0), estilo=dd_tex.value,
-                                   cuenca=(dd_cue.value if es_cue else None), cuencas=(t_cue.value.strip() if es_cue else None), cubre=cb_cubre.value)
+                                   cuenca=(dd_cue.value if es_cue else None), cuencas=(t_cue.value.strip() if es_cue else None), cubre=cb_cubre.value, hueco=dd_hueco.value)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -257,7 +261,7 @@ def mostrar(carpeta="salidas_hidro"):
                     W.HBox([cb_cpu, cb_desc]), b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     cambia_zona(None); display(panel)
     return dict(provincia=dd_prov, zona=tb_zona, cuencas=t_cue, cargar_cuencas=cargar_cuencas, cuenca=dd_cue, solo_rios=cb_solo, cubre=cb_cubre, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
-                agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
+                agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, tramos_rotos=dd_hueco, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
                           perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac),
                 relieve=dict(textura=dd_tex, paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),
                 estilo=dict(exageracion=sl_fac, camara=sl_phi, luz=dd_luz, fondo=dd_fondo, color_propio=cp_fondo),

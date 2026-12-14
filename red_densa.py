@@ -161,8 +161,60 @@ def _strahler(u, v, largo):
     return orden, arriba / 1000.0
 
 
-def preparar_red(ruta, trabajo="trabajo_hidro", tol=1.0, progreso=None):
-    """Calcula una vez el orden de Strahler de toda la red y la guarda (EPSG:32619, una línea por tramo, en el sentido del agua) con los
+def _cerrar_huecos(partes, nombres, hueco=75.0, tol=1.0, angulo=75.0):
+    """Completa los tramos rotos: cada extremo suelto (que no toca ningún otro tramo) que queda a menos de `hueco` m de otro río y que
+    «apunta» hacia él (su último trozo y el salto forman menos de `angulo` grados) se une con un tramo recto al punto más cercano de ese
+    río, que se parte ahí. Las nacientes no se tocan: apuntan cuesta arriba, lejos de los demás ríos. Devuelve (partes, nombres, cuántos)."""
+    import shapely
+    from shapely.ops import substring
+    if hueco is None or hueco <= 0 or not len(partes): return partes, nombres, 0
+    C = lambda g: shapely.get_coordinates(g)
+    ini, fin = C(shapely.get_point(partes, 0)), C(shapely.get_point(partes, -1))
+    u, v, _ = _nodos(ini, fin, tol)
+    nn = int(max(u.max(), v.max())) + 1; grado = np.bincount(u, minlength=nn) + np.bincount(v, minlength=nn)
+    e0, e1 = np.flatnonzero(grado[u] == 1), np.flatnonzero(grado[v] == 1)
+    e = np.r_[e0, e1]; fin_lado = np.r_[np.zeros(len(e0), bool), np.ones(len(e1), bool)]
+    if not len(e): return partes, nombres, 0
+    p = np.where(fin_lado[:, None], fin[e], ini[e])
+    antes = np.where(fin_lado[:, None], C(shapely.get_point(partes[e], -2)), C(shapely.get_point(partes[e], 1)))
+    t = p - antes; t /= np.maximum(np.hypot(t[:, 0], t[:, 1]), 1e-9)[:, None]
+    pts = shapely.points(p)
+    i, j = shapely.STRtree(partes).query(pts, predicate="dwithin", distance=hueco)
+    ue, ve = u[e[i]], v[e[i]]
+    ok = (j != e[i]) & (u[j] != ue) & (v[j] != ue) & (u[j] != ve) & (v[j] != ve)
+    i, j = i[ok], j[ok]
+    if not len(i): return partes, nombres, 0
+    s = shapely.line_locate_point(partes[j], pts[i]); q = C(shapely.line_interpolate_point(partes[j], s))
+    w = q - p[i]; d = np.hypot(w[:, 0], w[:, 1])
+    ok = (d > tol) & ((w * t[i]).sum(1) >= np.cos(np.radians(angulo)) * d)
+    i, j, s, q, d = i[ok], j[ok], s[ok], q[ok], d[ok]
+    if not len(i): return partes, nombres, 0
+    o = np.lexsort((d, i)); i, j, s, q, d = i[o], j[o], s[o], q[o], d[o]
+    _, pri = np.unique(i, return_index=True); i, j, s, q = i[pri], j[pri], s[pri], q[pri]
+    L = shapely.length(partes[j])
+    s = np.where(s < tol, 0.0, np.where(L - s < tol, L, s))                       # cerca de una punta: se une a la punta, sin partir
+    q = np.where((s == 0.0)[:, None], C(shapely.get_point(partes[j], 0)), np.where((s == L)[:, None], C(shapely.get_point(partes[j], -1)), q))
+    nuevos, nom_nuevos, vistos = [], [], set()
+    for k in range(len(i)):
+        par = tuple(sorted([tuple(np.round(p[i[k]], 1)), tuple(np.round(q[k], 1))]))
+        if par in vistos: continue                                                   # dos puntas sueltas que se buscan: un solo tramo
+        vistos.add(par); nuevos.append(shapely.LineString([p[i[k]], q[k]])); nom_nuevos.append(nombres[e[i[k]]])
+    cortes = {}
+    for jj, ss, LL in zip(j, s, L):
+        if 0.0 < ss < LL: cortes.setdefault(int(jj), []).append(float(ss))
+    quitar = np.zeros(len(partes), bool); trozos, nom_trozos = [], []
+    for jj, cs in cortes.items():
+        quitar[jj] = True; cs = [0.0] + sorted(set(cs)) + [float(shapely.length(partes[jj]))]
+        for a, b in zip(cs[:-1], cs[1:]):
+            if b - a > 1e-6: trozos.append(substring(partes[jj], a, b)); nom_trozos.append(nombres[jj])
+    partes = np.concatenate([partes[~quitar], np.array(trozos + nuevos, dtype=object)])
+    nombres = np.concatenate([nombres[~quitar], np.array(nom_trozos + nom_nuevos, dtype=object)])
+    return partes, nombres, len(nuevos)
+
+
+def preparar_red(ruta, trabajo="trabajo_hidro", tol=1.0, progreso=None, hueco=75.0):
+    """Calcula una vez el orden de Strahler de toda la red y la guarda (antes completa los tramos rotos: huecos de hasta `hueco` m, ver
+    _cerrar_huecos; hueco=0 no los toca) (EPSG:32619, una línea por tramo, en el sentido del agua) con los
     campos strahler, km_arriba y nombre (si la red trae nombres). Devuelve la ruta del GeoPackage en caché."""
     import shapely, pyogrio
     from pyogrio.raw import read, write
@@ -170,7 +222,7 @@ def preparar_red(ruta, trabajo="trabajo_hidro", tol=1.0, progreso=None):
     P = progreso or (lambda f, t="": None)
     base = re.sub(r"\W+", "_", os.path.basename(ruta.rstrip("/")))[:60]
     real = ruta[len("/vsizip/"):].split(".zip/")[0] + ".zip" if ruta.startswith("/vsizip/") else ruta
-    salida = os.path.join(trabajo, f"strahler_{base}_{os.path.getsize(real)}.gpkg")
+    salida = os.path.join(trabajo, f"strahler_{base}_{os.path.getsize(real)}_h{int(hueco or 0)}.gpkg")
     if os.path.exists(salida): return salida
     P(None, "Calculando el orden de Strahler de toda la red densa (una sola vez por sesión)…")
     capa = _capa_lineas(ruta); info = pyogrio.read_info(ruta, layer=capa)
@@ -187,6 +239,9 @@ def preparar_red(ruta, trabajo="trabajo_hidro", tol=1.0, progreso=None):
     partes, idx = shapely.get_parts(geoms, return_index=True)
     ok = (shapely.get_type_id(partes) == 1) & (shapely.get_num_coordinates(partes) >= 2)
     partes, idx = partes[ok], idx[ok]; nombres = nombres[idx]
+    if hueco:
+        partes, nombres, nh = _cerrar_huecos(partes, nombres, hueco, tol)
+        print(f"tramos rotos completados: {nh} huecos de hasta {hueco:.0f} m unidos al río más cercano", flush=True)
     ini = shapely.get_coordinates(shapely.get_point(partes, 0)); fin = shapely.get_coordinates(shapely.get_point(partes, -1))
     u, v, xy = _nodos(ini, fin, tol)
     largo = shapely.length(partes)
@@ -211,22 +266,44 @@ def _leer_caja(red, geom, margen=0.0):
     return shapely.from_wkb(g), {k: c for k, c in zip(meta["fields"], cols)}
 
 
-def rios(geom, red, orden_min=1, recortar=True):
+def _puentes(linea, geom, borde, puente):
+    """Partes de `linea` dentro de `geom` y, si la línea sale un momento y vuelve a entrar (salida de menos de `puente` m), esa salida
+    pegada al borde, para que el río no se vea cortado (la red y el límite no siempre coinciden en la divisoria)."""
+    import shapely
+    dentro = shapely.intersection(linea, geom)
+    trozos = [q for q in shapely.get_parts(dentro) if q.geom_type == "LineString"]
+    if puente and trozos and not shapely.within(linea, geom):
+        for q in shapely.get_parts(shapely.difference(linea, geom)):
+            if q.geom_type != "LineString" or q.length > puente: continue
+            c = np.asarray(q.coords)[:, :2]
+            if shapely.distance(shapely.Point(c[0]), borde) > 1.0 or shapely.distance(shapely.Point(c[-1]), borde) > 1.0: continue
+            pb = shapely.line_interpolate_point(borde, shapely.line_locate_point(borde, shapely.points(c)))
+            trozos.append(shapely.LineString(shapely.get_coordinates(pb)))
+    return trozos
+
+
+def rios(geom, red, orden_min=1, recortar=True, puente=1500.0):
     """Ríos de la red densa dentro de la provincia: [(línea Nx2 EPSG:32619, orden de Strahler, longitud km)]; los tramos seguidos del
-    mismo orden se unen en una sola línea."""
+    mismo orden se unen en una sola línea. puente: si un río sale de la zona y vuelve a entrar en menos de esos metros, ese trozo se
+    dibuja pegado al borde en vez de dejar el río cortado."""
     import shapely, hidro
-    g, c = _leer_caja(red, geom)
+    g, c = _leer_caja(red, geom, margen=puente or 0.0)
     if not len(g): return []
     sel = c["strahler"] >= (orden_min or 1)
-    g = g[sel]; o = c["strahler"][sel].astype(int); k = c["km_arriba"][sel].astype(float)
+    g = g[sel]; o = c["strahler"][sel].astype(int)
     if recortar:
-        dentro = shapely.intersects(g, geom); g, o = shapely.intersection(g[dentro], geom), o[dentro]
+        cerca = shapely.dwithin(g, geom, puente or 0.0); g, o = g[cerca], o[cerca]
+    borde = shapely.boundary(geom)
     out = []
     for n in np.unique(o):                    # los tramitos de un mismo orden se unen en líneas largas (se dibujan y suavizan mejor)
-        partes = [p for p in shapely.get_parts(g[o == n]) if not p.is_empty]
-        if not partes: continue
-        for p in shapely.get_parts(shapely.line_merge(shapely.multilinestrings(
-                [q for x in partes for q in (shapely.get_parts(x) if x.geom_type == "MultiLineString" else [x]) if q.geom_type == "LineString"]))):
+        lin = [q for x in g[o == n] for q in shapely.get_parts(x) if q.geom_type == "LineString"]
+        if not lin: continue
+        unidas = shapely.get_parts(shapely.line_merge(shapely.multilinestrings(lin)))
+        if recortar:
+            unidas = [t for p in unidas if shapely.intersects(p, geom) for t in _puentes(p, geom, borde, puente)]
+            if not unidas: continue
+            unidas = shapely.get_parts(shapely.line_merge(shapely.multilinestrings(unidas)))
+        for p in unidas:
             if p.geom_type == "LineString" and len(p.coords) >= 2: out.append((np.asarray(p.coords)[:, :2], int(n), p.length / 1000.0))
     return out
 

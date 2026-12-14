@@ -123,11 +123,12 @@ def informar_dispositivo(salida_blender, pedida_gpu=False):
 
 # ---------------------------------------------------------------- datos
 def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, trabajo="trabajo_hidro", progreso=None,
-             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None, nacientes=1, cuenca=None, cuencas=None):
+             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None, nacientes=1, cuenca=None, cuencas=None, hueco=75.0):
     """Límite IGN + rejilla + DEM + ríos + lagos de la provincia (+ el río principal y su perfil). Devuelve un dict con todo lo que usan los mapas.
     rios="densa": la red densa propia de `red_densa` (enlace de Drive o ruta), con el grosor según el orden de Strahler (desde `orden_min`).
     cuenca: número de la cuenca (ver cuencas.lista) del archivo `cuencas` (enlace de Drive o ruta): el mapa es de la cuenca completa
-    y no de la provincia (`provincia` se ignora)."""
+    y no de la provincia (`provincia` se ignora). hueco: con la red densa, une los tramos rotos con el río al que llegan si el hueco
+    mide hasta esos metros (0: no se tocan)."""
     P = progreso or (lambda f, t="": None)
     Ph = lambda f, t="": P(0.25 if f is None else f, t)
     res = int(res or rl.RES_DEM.get(str(dem), 30))
@@ -157,7 +158,7 @@ def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hy
     lr, fr, red, modo = [], None, None, "caudal"
     if rios == "densa":
         P(0.20, "Leyendo la red densa de ríos…")
-        red = rd.preparar_red(rd.obtener(red_densa, trabajo, Ph), trabajo, progreso=Ph)
+        red = rd.preparar_red(rd.obtener(red_densa, trabajo, Ph), trabajo, progreso=Ph, hueco=hueco)
         lr, fr, modo = rd.rios(geom, red, orden_min), "densa", "strahler"
         print(f"ríos: {len(lr)} tramos de la red densa" + (f", órdenes {min(t[1] for t in lr)} a {max(t[1] for t in lr)}" if lr else ""))
     elif rios:
@@ -646,7 +647,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
             azimut=315, exag=1.0, grosor=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False, lado=4000, ancho=1800,
             muestras=16, gpu=False, blender=None, factor=1.0, phi=70, luz="sol", carpeta="salidas_hidro", trabajo="trabajo_hidro", exportar=True,
             progreso=None, mostrar=True, pueblos=0, picos=0, montanas=0, carpeta_datos="datos_capas", red_densa=None, orden_min=1,
-            perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos", cuenca=None, cuencas=None, cubre=True):
+            perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos", cuenca=None, cuencas=None, cubre=True, hueco=75.0):
     """Genera el mapa hidrológico de la provincia (o de la cuenca completa `cuenca` del archivo `cuencas`, ver cuencas.lista) y devuelve [imagen, GeoTIFF del DEM recortado, GeoPackage de ríos y lagos].
     tipo: "2d" (rápido, sin Blender) o "3d" (Blender/Cycles). dem: "terrarium" (AWS, como Milos), "cop30", "gem15" o GeoTIFF propios.
     rios: "hydrorivers" (HydroSHEDS; si no responde, se usa "dem"), "dem" (red derivada del relieve) o None. lagos: "hydrolakes", "osm" o None.
@@ -655,13 +656,14 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
     grosor: multiplica el grosor de los ríos. titulo / nombre: las dos líneas del título («Mapa hidrológico» y la provincia).
     Solo 3D: factor (exageración del relieve), phi (inclinación de la cámara), luz ("sol" o "hdri"). Capas: pueblos, picos, montanas (cuántos).
     rios="densa": red densa propia (red_densa = enlace de Drive o ruta), grosor según el orden de Strahler, solo desde orden_min.
+    hueco: con la red densa, completa los tramos rotos (huecos de hasta esos metros) uniéndolos al río al que llegan; 0 no los toca.
     cubre: con una cuenca, escribe en pequeño bajo el título su área y qué provincias cubre (y qué parte de la cuenca cae en cada una).
     perfil: añade bajo el mapa el perfil longitudinal del río principal (y lo guarda aparte en PNG y CSV); resaltar: lo pinta en azul claro."""
     P = progreso or (lambda f, t="": None)
     autor = autor or rl.AUTOR
     os.makedirs(carpeta, exist_ok=True)
     D = preparar(provincia, dem, res, rios, lagos, min_cuenca, trabajo, P, red_densa, orden_min, principal=bool(perfil or resaltar or nacientes),
-                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio, nacientes=nacientes, cuenca=cuenca, cuencas=cuencas)
+                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio, nacientes=nacientes, cuenca=cuenca, cuencas=cuencas, hueco=hueco)
     hay = bool(pueblos or picos or montanas)
     fnt = lambda negrita, px: fuente("Medium" if negrita else "Regular", px)
     extras = ["poblados y cimas: GeoNames"] if hay else []
@@ -743,6 +745,7 @@ if __name__ == "__main__":
     ap.add_argument("--textura", default="milos", choices=list(TEXTURAS), help="textura del relieve")
     ap.add_argument("--nacientes", type=int, default=1, help="cuántos ríos principales llevan su naciente y altura (0: ninguno)")
     ap.add_argument("--nombre-rio", help="nombre del río principal para el título del perfil (vacío: automático)")
+    ap.add_argument("--hueco", type=float, default=75.0, help="red densa: completa huecos de hasta estos metros (0: no)")
     ap.add_argument("--cuencas", help="archivo de cuencas (enlace de Drive o ruta); con --cuenca, el mapa es de esa cuenca completa")
     ap.add_argument("--cuenca", help="número de la cuenca (fila del archivo) o «menor» para la más pequeña con nombre de río")
     ap.add_argument("--pueblos", type=int, default=0); ap.add_argument("--picos", type=int, default=0); ap.add_argument("--montanas", type=int, default=0)
@@ -752,4 +755,4 @@ if __name__ == "__main__":
             paleta=a.paleta, escala=a.escala, azimut=a.azimut, exag=a.exag, grosor=a.grosor, fondo=a.fondo, leyenda=a.leyenda, lado=a.lado,
             ancho=a.ancho, muestras=a.muestras, gpu=a.gpu, blender=a.blender, factor=a.factor, phi=a.phi, luz=a.luz, mostrar=False,
             pueblos=a.pueblos, picos=a.picos, montanas=a.montanas, red_densa=a.red_densa, orden_min=a.orden_min, perfil=not a.sin_perfil,
-            nombre_rio=a.nombre_rio, nacientes=a.nacientes, estilo=a.textura, cuenca=a.cuenca, cuencas=a.cuencas)
+            nombre_rio=a.nombre_rio, nacientes=a.nacientes, estilo=a.textura, cuenca=a.cuenca, cuencas=a.cuencas, hueco=a.hueco)
