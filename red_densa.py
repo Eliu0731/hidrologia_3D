@@ -35,37 +35,37 @@ def _ruta_vector(archivo):
         import zipfile
         nombres = zipfile.ZipFile(archivo).namelist()
         dentro = next((n for n in nombres if n.lower().endswith((".gpkg", ".shp", ".geojson", ".json"))), None)
-        if not dentro: raise SystemExit("El zip de la red densa no tiene ningún .gpkg, .shp ni .geojson")
+        if not dentro: raise SystemExit("El zip no tiene ningún .gpkg, .shp ni .geojson")
         return f"/vsizip/{os.path.abspath(archivo)}/{dentro}"
     return archivo
 
 
-def obtener(fuente, trabajo="trabajo_hidro", progreso=None):
-    """Ruta local de la red densa. fuente: ruta de un archivo (por ejemplo en /content/drive/MyDrive/… con Drive montado) o enlace
-    de Google Drive compartido como «cualquier persona con el enlace» (se baja una vez con gdown y queda en `trabajo`)."""
+def obtener(fuente, trabajo="trabajo_hidro", progreso=None, que="la red densa", prefijo="red_densa"):
+    """Ruta local de un archivo vectorial (la red densa o las cuencas). fuente: ruta de un archivo (por ejemplo en /content/drive/MyDrive/…
+    con Drive montado) o enlace de Google Drive compartido como «cualquier persona con el enlace» (se baja una vez con gdown y queda en `trabajo`)."""
     P = progreso or (lambda f, t="": None)
     fuente = str(fuente or "").strip()
-    if not fuente: raise SystemExit("Falta la red densa: pega en el panel el enlace de Drive del archivo o su ruta.")
+    if not fuente: raise SystemExit(f"Falta {que}: pega en el panel el enlace de Drive del archivo o su ruta.")
     if os.path.exists(fuente): return _ruta_vector(fuente)
     fid = id_drive(fuente)
-    if not fid: raise SystemExit(f"No encuentro la red densa «{fuente}»: tiene que ser un enlace de Google Drive o la ruta de un archivo.")
+    if not fid: raise SystemExit(f"No encuentro {que} «{fuente}»: tiene que ser un enlace de Google Drive o la ruta de un archivo.")
     os.makedirs(trabajo, exist_ok=True)
-    hechos = [f for f in os.listdir(trabajo) if f.startswith(f"red_densa_{fid}.") and not f.endswith(".part")]
+    hechos = [f for f in os.listdir(trabajo) if f.startswith(f"{prefijo}_{fid}.") and not f.endswith(".part")]
     if hechos: return _ruta_vector(os.path.join(trabajo, hechos[0]))
-    P(None, "Bajando la red densa de Google Drive (una sola vez por sesión)…")
+    P(None, f"Bajando {que} de Google Drive (una sola vez por sesión)…")
     try: import gdown
     except ImportError:
         subprocess.run([sys.executable, "-m", "pip", "-q", "install", "gdown"], check=True); import gdown
-    tmp = os.path.join(trabajo, f"red_densa_{fid}.part")
+    tmp = os.path.join(trabajo, f"{prefijo}_{fid}.part")
     r = gdown.download(id=fid, output=tmp, quiet=False)
     if not r or not os.path.exists(tmp) or os.path.getsize(tmp) < 1000:
-        raise SystemExit("No se pudo bajar la red densa de Drive. Revisa que el archivo esté compartido como «Cualquier persona con el enlace», "
+        raise SystemExit(f"No se pudo bajar {que} de Drive. Revisa que el archivo esté compartido como «Cualquier persona con el enlace», "
                          "o monta tu Drive y pega la ruta del archivo (/content/drive/MyDrive/…).")
     with open(tmp, "rb") as f: cab = f.read(64)
     if cab.lstrip().lower().startswith((b"<!doctype html", b"<html")):
         os.remove(tmp); raise SystemExit("Drive devolvió una página en vez del archivo: compártelo como «Cualquier persona con el enlace».")
     ext = ".gpkg" if cab.startswith(b"SQLite format 3") else ".zip" if cab.startswith(b"PK") else ".geojson" if cab.lstrip()[:1] == b"{" else ".dat"
-    destino = os.path.join(trabajo, f"red_densa_{fid}{ext}"); os.replace(tmp, destino)
+    destino = os.path.join(trabajo, f"{prefijo}_{fid}{ext}"); os.replace(tmp, destino)
     return _ruta_vector(destino)
 
 

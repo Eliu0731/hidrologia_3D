@@ -31,6 +31,7 @@ Hay dos tipos de mapa:
 - **Relieve**: AWS Terrarium (SRTM, como Milos) por defecto; también Copernicus GLO-30 y GEM-15.
 - **Texturas del relieve** (2D y 3D): tintas hipsométricas con sombra suave (como Milos), tintas con sombreado fino, estilo suizo, sombreado gris clásico, pendientes, mapa antiguo en sepia y relieve blanco (maqueta de yeso). La paleta de colores se elige en las dos primeras.
 - **Límites**: IGN (`provincias.gpkg`).
+- **Cuencas completas** (`cuencas.py`): en vez de una provincia, el mapa puede ser de una **cuenca hidrográfica completa** tomada de tu archivo de cuencas (GeoPackage, shapefile o GeoJSON, en cualquier sistema de coordenadas; enlace de Drive o ruta). El río principal, su naciente y su perfil se calculan dentro de la cuenca aunque pase por varias provincias, y el título dice «Cuenca del río …». Si la cuenca se llama como un río, ese es el nombre del río principal. La lista va de la más pequeña a la más grande; «Solo cuencas con nombre de río» deja fuera islas, lagunas y cuencas costeras.
 - **Capas opcionales**: pueblos, picos y montañas de GeoNames (`capas_geo.py`, el mismo módulo de zonasdevida). Se descargan una vez por provincia en `datos_capas/`. Si una capa no se puede descargar, el mapa sale sin ella.
 
 Junto a cada mapa se escriben dos archivos:
@@ -45,7 +46,7 @@ Junto a cada mapa se escriben dos archivos:
 3. **Panel para generar mapas** (`panel_hidro.mostrar()`), con su barra de progreso.
 
 En el panel se elige:
-- la provincia (las 32), el tipo (3D o 2D), el relieve y la calidad;
+- la **zona**: una provincia (las 32) o una **cuenca completa** de tu archivo de cuencas (pega su enlace y pulsa «Cargar cuencas»), el tipo (3D o 2D), el relieve y la calidad;
 - el **agua**: fuente de los ríos (red densa con su enlace o ruta y el orden mínimo a dibujar; HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo, su nombre (vacío = automático) y la leyenda;
 - el **relieve**: paleta, escala de color (del país o de la provincia), sombreado y dirección de la luz;
 - en el 3D: exageración, inclinación de la cámara y luz (sol o HDRI);
@@ -60,11 +61,15 @@ El 3D usa **siempre la GPU** cuando la sesión la tiene, y por eso el cuaderno s
 import mapa_hidro as mh
 mh.generar("Peravia", tipo="2d", leyenda=True)                    # devuelve [imagen, _dem.tif, _agua.gpkg, _perfil.png, _perfil.csv]
 mh.generar("Peravia", rios="densa", red_densa="https://drive.google.com/file/d/…/view", orden_min=2, leyenda=True, pueblos=6, picos=4)
+import cuencas as cu
+ruta = cu.obtener("https://drive.google.com/file/d/…/view")      # archivo de cuencas
+cu.lista(ruta, solo_rios=True)[:3]                                 # [("Cuenca del río Dulce · 154 km²", "21"), …] de menor a mayor
+mh.generar(None, tipo="2d", cuenca=cu.mas_pequena(ruta, solo_rios=True), cuencas=ruta, rios="densa", red_densa="…", escala="provincia")
 mh.generar("Peravia", tipo="3d", blender=mh.instalar_blender(), gpu=True, ancho=3000, muestras=32,
            rios="hydrorivers", lagos="hydrolakes", min_cuenca=25, grosor=1.0, paleta="milos", pueblos=6, picos=4)
 ```
 
-Línea de comandos: `python mapa_hidro.py "San José de Ocoa" --tipo 2d --leyenda`.
+Línea de comandos: `python mapa_hidro.py "San José de Ocoa" --tipo 2d --leyenda`, o para la cuenca más pequeña con nombre de río: `python mapa_hidro.py --cuencas cuencas.gpkg --cuenca menor --rios densa --red-densa red.gpkg --escala provincia`.
 
 Para volver a calcular la red derivada del relieve: `pip install pysheds` y `python hidro.py`.
 

@@ -22,6 +22,7 @@ import hidro
 import capas as cc
 import red_densa as rd
 import nombre_rio as nr
+import cuencas as cu
 
 BLENDER_URL = "https://download.blender.org/release/Blender4.2/blender-4.2.3-linux-x64.tar.xz"
 HDRI_URL = "https://dl.polyhaven.org/file/ph-assets/HDRIs/hdr/2k/photo_studio_loft_hall_2k.hdr"    # el HDRI de 3d-river-maps de Milos (CC0)
@@ -122,20 +123,31 @@ def informar_dispositivo(salida_blender, pedida_gpu=False):
 
 # ---------------------------------------------------------------- datos
 def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, trabajo="trabajo_hidro", progreso=None,
-             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None, nacientes=1):
+             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None, nacientes=1, cuenca=None, cuencas=None):
     """Límite IGN + rejilla + DEM + ríos + lagos de la provincia (+ el río principal y su perfil). Devuelve un dict con todo lo que usan los mapas.
-    rios="densa": la red densa propia de `red_densa` (enlace de Drive o ruta), con el grosor según el orden de Strahler (desde `orden_min`)."""
+    rios="densa": la red densa propia de `red_densa` (enlace de Drive o ruta), con el grosor según el orden de Strahler (desde `orden_min`).
+    cuenca: número de la cuenca (ver cuencas.lista) del archivo `cuencas` (enlace de Drive o ruta): el mapa es de la cuenca completa
+    y no de la provincia (`provincia` se ignora)."""
     P = progreso or (lambda f, t="": None)
-    P(0.03, "Leyendo el límite de la provincia (IGN)…")
-    res = int(res or rl.RES_DEM.get(str(dem), 30)); provincia = rl.nombre_oficial(provincia)
-    geom = rl.limite(provincia); R = rl.rejilla(geom, res); nombre = rl.slug(provincia)
-    print(f"{rl.bonito(provincia)}: {R['W'] * R['RES'] / 1000:.0f}×{R['H'] * R['RES'] / 1000:.0f} km, rejilla {R['W']}×{R['H']} a {R['RES']:.0f} m")
+    Ph = lambda f, t="": P(0.25 if f is None else f, t)
+    res = int(res or rl.RES_DEM.get(str(dem), 30))
+    if cuenca is not None and str(cuenca) != "":
+        P(0.03, "Leyendo la cuenca…")
+        ruta_c = cu.obtener(cuencas, trabajo, lambda f, t="": P(0.03, t))
+        geom = cu.limite(ruta_c, cuenca); provincia = cu.nombre(ruta_c, cuenca); nombre = cu.etiqueta(ruta_c, cuenca); ambito = "cuenca"
+        if not (nombre_rio or "").strip(): nombre_rio = cu.rio(ruta_c, cuenca)       # la cuenca del río Dulce -> su río principal es el Dulce
+        print(f"{provincia}: {geom.area / 1e6:,.0f} km²".replace(",", " "))
+    else:
+        P(0.03, "Leyendo el límite de la provincia (IGN)…")
+        provincia = rl.nombre_oficial(provincia); geom = rl.limite(provincia); nombre = rl.slug(provincia); ambito = "provincia"
+    R = rl.rejilla(geom, res)
+    print(f"{rl.bonito(provincia) if ambito == 'provincia' else provincia}: {R['W'] * R['RES'] / 1000:.0f}×{R['H'] * R['RES'] / 1000:.0f} km, "
+          f"rejilla {R['W']}×{R['H']} a {R['RES']:.0f} m")
     frac = rl.mascara(geom, R); dentro = frac > 0.5
     P(0.08, f"Descargando el relieve ({rl.nombre_dem(dem)}; la primera vez tarda, luego queda en caché)…")
     z = rl.dem(R, dem, trabajo, nombre, progreso=P)
     v = z[dentro] if dentro.any() else z.ravel(); lo, hi = float(np.nanmin(v)), float(np.nanmax(v))
     print(f"alturas de {lo:.0f} a {hi:.0f} m")
-    Ph = lambda f, t="": P(0.25 if f is None else f, t)
     lr, fr, red, modo = [], None, None, "caudal"
     if rios == "densa":
         P(0.20, "Leyendo la red densa de ríos…")
@@ -163,7 +175,7 @@ def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hy
         P(0.30, "Leyendo los lagos y embalses…")
         ll, fl = hidro.lagos(geom, lagos, trabajo, nombre, Ph)
         print(f"lagos: {len(ll)} ({hidro.CREDITOS[fl]}), {sum(p.area for p in ll) / 1e6:.1f} km²")
-    D = dict(provincia=provincia, nombre=nombre, geom=geom, R=R, frac=frac, dentro=dentro, z=z, dem=dem, limites=(lo, hi),
+    D = dict(provincia=provincia, nombre=nombre, ambito=ambito, geom=geom, R=R, frac=frac, dentro=dentro, z=z, dem=dem, limites=(lo, hi),
              rios=lr, fuente_rios=fr, modo_rios=modo, lagos=ll, fuente_lagos=fl, principal=rp, nombre_principal=nrp, perfil=None,
              nace_principal=bool(rps and rps[0]["nace"]), nacientes=[],
              secundarios=[r["linea"] for r in rps[1:int(nacientes or 0)]])
@@ -176,13 +188,13 @@ def preparar(provincia, dem="terrarium", res=None, rios="hydrorivers", lagos="hy
             if not zz.size: continue
             D["nacientes"].append(dict(x=float(x), y=float(y), altura=float(np.median(zz)), nombre=r["nombre"], nace=r["nace"],
                                        principal=(i == 0), km=round(r["km"], 1)))
-            print(f"  {'nace' if r['nace'] else 'entra a la provincia'} a {D['nacientes'][-1]['altura']:.0f} m: "
+            print(f"  {'nace' if r['nace'] else 'entra a la ' + ambito} a {D['nacientes'][-1]['altura']:.0f} m: "
                   f"{r['nombre'] or ('río principal' if i == 0 else 'afluente')} ({r['km']:.1f} km dentro)")
     if rp is not None and len(rp) >= 2:
         D["perfil"] = rd.perfil(rp, D)
         km, zz, zc = D["perfil"]
         if D["nacientes"] and D["nacientes"][0]["principal"]: D["nacientes"][0]["altura"] = float(zc[0])
-        print(f"río principal{' (' + nrp + ')' if nrp else ''}: {km[-1]:.1f} km dentro de la provincia, de {zc[0]:.0f} a {zc[-1]:.0f} m")
+        print(f"río principal{' (' + nrp + ')' if nrp else ''}: {km[-1]:.1f} km dentro de la {ambito}, de {zc[0]:.0f} a {zc[-1]:.0f} m")
     return D
 
 
@@ -456,7 +468,8 @@ def dibujar_perfil(D, ancho_px, alto_px, fondo=None, transparente=True):
     ax.plot(km, zc, color=azul, lw=2.6 * S)
     nace = D.get("nace_principal", True)
     ax.scatter([0], [zc[0]], s=(13 * S) ** 2, color=azul, edgecolor="white", linewidth=2 * S, zorder=5, clip_on=False)
-    ax.annotate(f"{'naciente' if nace else 'entra a la provincia'}: {zc[0]:,.0f} m".replace(",", " "), (0, zc[0]),
+    amb = D.get("ambito", "provincia")
+    ax.annotate(f"{'naciente' if nace else 'entra a la ' + amb}: {zc[0]:,.0f} m".replace(",", " "), (0, zc[0]),
                 xytext=(16 * S, 2 * S), textcoords="offset points", fontproperties=fb, fontsize=19 * S, color=azul, va="center")
     ax.set_xlim(0, float(km[-1])); ax.set_ylim(base, float(max(z.max(), zc.max())) * 1.06 + 1)
     for lado in ("top", "right"): ax.spines[lado].set_visible(False)
@@ -469,7 +482,7 @@ def dibujar_perfil(D, ancho_px, alto_px, fondo=None, transparente=True):
     nom = D.get("nombre_principal")
     pend = (zc[0] - zc[-1]) / max(1e-6, km[-1] * 1000) * 100
     fig.text(0.10, 0.95, "Perfil longitudinal " + nr.titulo(nom), fontproperties=fb, fontsize=30 * S, color=tin, va="top")
-    fig.text(0.10, 0.86, f"{km[-1]:.1f} km dentro de la provincia · {'nace' if nace else 'entra'} a {zc[0]:,.0f} m y sale a {zc[-1]:,.0f} m · pendiente media {pend:.1f} %".replace(",", " "),
+    fig.text(0.10, 0.86, f"{km[-1]:.1f} km {'dentro de la provincia' if amb == 'provincia' else 'en la cuenca'} · {'nace' if nace else 'entra'} a {zc[0]:,.0f} m y sale a {zc[-1]:,.0f} m · pendiente media {pend:.1f} %".replace(",", " "),
              fontproperties=fr, fontsize=20 * S, color=sua, va="top")
     buf = io.BytesIO()
     if transparente: fig.savefig(buf, format="png", dpi=dpi, transparent=True)
@@ -491,11 +504,11 @@ def exportar_perfil(D, base, fondo=None):
 
 def _textos(D, titulo, nombre, autor, extras=()):
     titulo = "Mapa hidrológico" if titulo is None else titulo
-    nombre = (rl.bonito(D["provincia"]).upper() if nombre is None else nombre)
+    if nombre is None: nombre = (rl.bonito(D["provincia"]) if D.get("ambito", "provincia") == "provincia" else D["provincia"]).upper()
     datos = []
     if D["fuente_rios"]: datos.append(hidro.CREDITOS[D["fuente_rios"]])
     if D["fuente_lagos"] and D["lagos"]: datos.append(hidro.CREDITOS[D["fuente_lagos"]])
-    datos.append("relieve: " + rl.nombre_dem(D["dem"])); datos += list(extras); datos.append(f"límite: {rl.FUENTE_LIMITE}")
+    datos.append("relieve: " + rl.nombre_dem(D["dem"])); datos += list(extras); datos.append(f"límite: {rl.FUENTE_LIMITE}" if D.get("ambito", "provincia") == "provincia" else "límite de la cuenca: capa propia")
     pie = " | ".join([a for a in (autor, rl.INSPIRACION) if a]) + "\nDatos: " + "; ".join(datos)
     return titulo, nombre, pie
 
@@ -615,8 +628,8 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
             azimut=315, exag=1.0, grosor=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False, lado=4000, ancho=1800,
             muestras=16, gpu=False, blender=None, factor=1.0, phi=70, luz="sol", carpeta="salidas_hidro", trabajo="trabajo_hidro", exportar=True,
             progreso=None, mostrar=True, pueblos=0, picos=0, montanas=0, carpeta_datos="datos_capas", red_densa=None, orden_min=1,
-            perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos"):
-    """Genera el mapa hidrológico de la provincia y devuelve [imagen, GeoTIFF del DEM recortado, GeoPackage de ríos y lagos].
+            perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos", cuenca=None, cuencas=None):
+    """Genera el mapa hidrológico de la provincia (o de la cuenca completa `cuenca` del archivo `cuencas`, ver cuencas.lista) y devuelve [imagen, GeoTIFF del DEM recortado, GeoPackage de ríos y lagos].
     tipo: "2d" (rápido, sin Blender) o "3d" (Blender/Cycles). dem: "terrarium" (AWS, como Milos), "cop30", "gem15" o GeoTIFF propios.
     rios: "hydrorivers" (HydroSHEDS; si no responde, se usa "dem"), "dem" (red derivada del relieve) o None. lagos: "hydrolakes", "osm" o None.
     min_cuenca: km² mínimos de cuenca de un tramo para dibujarlo (None: todos; HydroRIVERS empieza en 10 km² y la red del relieve en 2 km²). paleta: ver PALETAS (solo en las texturas «milos» y «detalle»). estilo: textura del relieve, ver TEXTURAS. escala: "pais"
@@ -629,7 +642,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
     autor = autor or rl.AUTOR
     os.makedirs(carpeta, exist_ok=True)
     D = preparar(provincia, dem, res, rios, lagos, min_cuenca, trabajo, P, red_densa, orden_min, principal=bool(perfil or resaltar or nacientes),
-                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio, nacientes=nacientes)
+                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio, nacientes=nacientes, cuenca=cuenca, cuencas=cuencas)
     hay = bool(pueblos or picos or montanas)
     fnt = lambda negrita, px: fuente("Medium" if negrita else "Regular", px)
     extras = ["poblados y cimas: GeoNames"] if hay else []
@@ -698,7 +711,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="hydrorivers",
 
 if __name__ == "__main__":
     import argparse
-    ap = argparse.ArgumentParser(); ap.add_argument("provincia"); ap.add_argument("--tipo", default="2d", choices=["2d", "3d"])
+    ap = argparse.ArgumentParser(); ap.add_argument("provincia", nargs="?", default=""); ap.add_argument("--tipo", default="2d", choices=["2d", "3d"])
     ap.add_argument("--dem", default="terrarium"); ap.add_argument("--rios", default="hydrorivers", choices=["hydrorivers", "dem", "densa", "no"])
     ap.add_argument("--lagos", default="hydrolakes", choices=["hydrolakes", "osm", "no"]); ap.add_argument("--min-cuenca", type=float)
     ap.add_argument("--paleta", default="milos", choices=list(PALETAS)); ap.add_argument("--escala", default="pais", choices=["pais", "provincia"])
@@ -711,10 +724,13 @@ if __name__ == "__main__":
     ap.add_argument("--textura", default="milos", choices=list(TEXTURAS), help="textura del relieve")
     ap.add_argument("--nacientes", type=int, default=1, help="cuántos ríos principales llevan su naciente y altura (0: ninguno)")
     ap.add_argument("--nombre-rio", help="nombre del río principal para el título del perfil (vacío: automático)")
+    ap.add_argument("--cuencas", help="archivo de cuencas (enlace de Drive o ruta); con --cuenca, el mapa es de esa cuenca completa")
+    ap.add_argument("--cuenca", help="número de la cuenca (fila del archivo) o «menor» para la más pequeña con nombre de río")
     ap.add_argument("--pueblos", type=int, default=0); ap.add_argument("--picos", type=int, default=0); ap.add_argument("--montanas", type=int, default=0)
     a = ap.parse_args()
+    if a.cuenca == "menor": a.cuenca = cu.mas_pequena(cu.obtener(a.cuencas), solo_rios=True)
     generar(a.provincia, a.tipo, a.dem, rios=None if a.rios == "no" else a.rios, lagos=None if a.lagos == "no" else a.lagos, min_cuenca=a.min_cuenca,
             paleta=a.paleta, escala=a.escala, azimut=a.azimut, exag=a.exag, grosor=a.grosor, fondo=a.fondo, leyenda=a.leyenda, lado=a.lado,
             ancho=a.ancho, muestras=a.muestras, gpu=a.gpu, blender=a.blender, factor=a.factor, phi=a.phi, luz=a.luz, mostrar=False,
             pueblos=a.pueblos, picos=a.picos, montanas=a.montanas, red_densa=a.red_densa, orden_min=a.orden_min, perfil=not a.sin_perfil,
-            nombre_rio=a.nombre_rio, nacientes=a.nacientes, estilo=a.textura)
+            nombre_rio=a.nombre_rio, nacientes=a.nacientes, estilo=a.textura, cuenca=a.cuenca, cuencas=a.cuencas)

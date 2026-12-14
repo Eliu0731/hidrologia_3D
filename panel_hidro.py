@@ -40,7 +40,8 @@ MSG_SIN_GPU = ("Esta sesión de Colab no tiene GPU y el mapa 3D usa Blender, que
 def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, grosor=1.0,
                 paleta="milos", escala="pais", azimut=315, exag=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
-                carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos"):
+                carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos",
+                cuenca=None, cuencas=None):
     """Genera UN mapa y devuelve [imagen, GeoTIFF del DEM, GeoPackage de ríos y lagos]. tipo: "3d" (Blender) o "2d" (rápido).
     gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_hidro as mh
@@ -51,7 +52,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydro
                       ancho=ancho or 1800, muestras=muestras or 16, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
                       carpeta=carpeta, trabajo=trabajo, progreso=progreso, mostrar=False, pueblos=pueblos, picos=picos, montanas=montanas,
                       carpeta_datos=carpeta_datos, red_densa=red_densa, orden_min=orden_min, perfil=perfil, resaltar=resaltar,
-                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo)
+                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas)
 
 
 def mostrar(carpeta="salidas_hidro"):
@@ -62,6 +63,38 @@ def mostrar(carpeta="salidas_hidro"):
     est = {"description_width": "130px"}; ancho = lambda: W.Layout(width="460px")          # un Layout propio por control: así ocultar uno no oculta los demás
     titulo_caja = lambda t: W.HTML(f"<b style='font:13px sans-serif'>{t}</b>")
     dd_prov = W.Dropdown(options=rl.provincias(), description="Provincia", layout=ancho(), style=est)
+    # zona: provincia o cuenca completa
+    tb_zona = W.ToggleButtons(options=[("Provincia", "provincia"), ("Cuenca completa", "cuenca")], description="Zona",
+                              style={"description_width": "130px", "button_width": "150px"})
+    t_cue = W.Text(value="", description="Cuencas", placeholder="enlace de Drive del .gpkg de cuencas o ruta /content/drive/MyDrive/…",
+                   layout=ancho(), style=est)
+    b_cue = W.Button(description="Cargar cuencas", icon="refresh", layout=W.Layout(width="160px"))
+    dd_cue = W.Dropdown(options=[], description="Cuenca", layout=ancho(), style=est)
+    cb_solo = W.Checkbox(value=True, description="Solo cuencas con nombre de río", indent=False)
+    lbl_cue = W.HTML("<span style='font:11px sans-serif;color:#777'>Pega el enlace de Drive de tu archivo de cuencas (compartido como «Cualquier "
+                     "persona con el enlace») o su ruta y pulsa «Cargar cuencas». La lista va de la más pequeña a la más grande. El mapa, el "
+                     "río principal y su perfil se hacen con la cuenca completa, aunque pase por varias provincias.</span>")
+    caja_cue = W.VBox([W.HBox([t_cue, b_cue]), W.HBox([dd_cue, cb_solo]), lbl_cue])
+    estado_cue = dict(ruta=None)
+
+    def cargar_cuencas(_=None):
+        import cuencas as cu
+        with out:
+            try:
+                estado_cue["ruta"] = cu.obtener(t_cue.value.strip(), "trabajo_hidro")
+                dd_cue.options = cu.lista(estado_cue["ruta"], solo_rios=cb_solo.value)
+                if dd_cue.options: dd_cue.value = dd_cue.options[0][1]          # la más pequeña
+                print(f"{len(dd_cue.options)} cuencas cargadas; la primera es la más pequeña.")
+            except BaseException as e:
+                if isinstance(e, KeyboardInterrupt): raise
+                print("No se pudieron leer las cuencas:", str(e)[:400])
+    b_cue.on_click(cargar_cuencas)
+    cb_solo.observe(lambda _: cargar_cuencas() if estado_cue["ruta"] else None, names="value")
+
+    def cambia_zona(_):
+        es_cue = tb_zona.value == "cuenca"
+        caja_cue.layout.display = "" if es_cue else "none"; dd_prov.layout.display = "none" if es_cue else ""
+    tb_zona.observe(cambia_zona, names="value")
     tb_tipo = W.ToggleButtons(options=[("3D (Blender)", "3d"), ("2D rápido", "2d")], description="Tipo", style={"description_width": "130px", "button_width": "150px"})
     dd_dem = W.Dropdown(options=list(DEMS.items()), value="terrarium", description="Relieve (DEM)", layout=ancho(), style=est)
     dd_cal = W.Dropdown(options=list(CALIDAD_3D), description="Calidad", layout=ancho(), style=est)
@@ -95,16 +128,17 @@ def mostrar(carpeta="salidas_hidro"):
     t_rio = W.Text(value="", description="Río principal", placeholder="vacío = nombre automático (OSM / GeoNames); p. ej. Río Ocoa",
                    layout=ancho(), style=est)
     dd_prov.observe(lambda _: setattr(t_rio, "value", ""), names="value")
+    dd_cue.observe(lambda _: setattr(t_rio, "value", ""), names="value")
     cb_nac = W.Checkbox(value=True, description="Naciente del río principal y su altura", indent=False)      # el nombre escrito es de una sola provincia
     lbl_agua = W.HTML("<span style='font:11px sans-serif;color:#777'>Con la red densa, el grosor sigue el orden de Strahler; con HydroRIVERS, el caudal "
                       "medio; con la red del relieve, un caudal estimado por su cuenca. HydroSHEDS (≈1 GB) se descarga una sola vez por sesión. El río "
-                      "principal es el de recorrido más largo dentro de la provincia; su perfil sale bajo el mapa y aparte en PNG y CSV.</span>")
+                      "principal es el de recorrido más largo dentro de la provincia (o de la cuenca); su perfil sale bajo el mapa y aparte en PNG y CSV.</span>")
     caja_agua = W.VBox([titulo_caja("Agua"), dd_rios, caja_red, dd_dens, sl_gro, dd_lagos, W.HBox([cb_perfil, cb_resaltar]), t_rio, cb_nac, cb_ley, lbl_agua])
     # relieve
     dd_tex = W.Dropdown(options=[(v, k) for k, v in mh.TEXTURAS.items()], value="milos", description="Textura", layout=ancho(), style=est)
     dd_pal = W.Dropdown(options=[(v, k) for k, v in mh.NOMBRES_PALETA.items()], value="milos", description="Paleta", layout=ancho(), style=est)
     dd_tex.observe(lambda _: setattr(dd_pal.layout, "display", "" if dd_tex.value in ("milos", "detalle") else "none"), names="value")
-    dd_esc = W.Dropdown(options=[("Del país (misma altura, mismo color)", "pais"), ("De la provincia (más contraste)", "provincia")],
+    dd_esc = W.Dropdown(options=[("Del país (misma altura, mismo color)", "pais"), ("De la provincia o cuenca (más contraste)", "provincia")],
                         value="pais", description="Escala de color", layout=ancho(), style=est)
     sl_exag = W.FloatSlider(value=1.0, min=0.25, max=3.0, step=0.25, description="Sombreado", readout_format=".2f", layout=ancho(), style=est)
     sl_az = W.IntSlider(value=315, min=0, max=355, step=5, description="Luz desde (°)", layout=ancho(), style=est)
@@ -121,7 +155,7 @@ def mostrar(carpeta="salidas_hidro"):
     cp_fondo = W.ColorPicker(value="#faf9f3", description="Color propio", concise=False, layout=W.Layout(width="300px", display="none"), style=est)
     dd_fondo.observe(lambda _: setattr(cp_fondo.layout, "display", "" if dd_fondo.value == "propio" else "none"), names="value")
     t_tit = W.Text(value="", description="Título", placeholder="vacío = «Mapa hidrológico»", layout=ancho(), style=est)
-    t_nom = W.Text(value="", description="Nombre", placeholder="vacío = la provincia en mayúsculas", layout=ancho(), style=est)
+    t_nom = W.Text(value="", description="Nombre", placeholder="vacío = la provincia o la cuenca en mayúsculas", layout=ancho(), style=est)
     t_aut = W.Text(value="", description="Elaboración", placeholder=f"vacío = {rl.AUTOR}", layout=ancho(), style=est)
     # capas
     cb_pueblos = W.Checkbox(value=False, description="Pueblos", indent=False); cb_picos = W.Checkbox(value=False, description="Picos", indent=False)
@@ -171,6 +205,10 @@ def mostrar(carpeta="salidas_hidro"):
         b_gen.disabled = True; barra.bar_style = "info"; prog(0.0, "Iniciando…")
         with out:
             clear_output(); prov, tipo, t0 = dd_prov.value, tb_tipo.value, time.time()
+            es_cue = tb_zona.value == "cuenca"
+            if es_cue and dd_cue.value is None:
+                barra.bar_style = "warning"; etq.value = "<span style='font:12px sans-serif;color:#b00'><b>Falta la cuenca.</b> Pega el enlace y pulsa «Cargar cuencas».</span>"
+                print("Pega el enlace de tu archivo de cuencas, pulsa «Cargar cuencas» y elige una."); b_gen.disabled = False; return
             if tipo == "3d" and not estado["gpu"] and not cb_cpu.value:          # se detiene antes de instalar Blender
                 barra.bar_style = "warning"; barra.value = 0
                 etq.value = "<span style='font:12px sans-serif;color:#b00'><b>Detenido: no hay GPU.</b> Cambia a GPU T4, marca «Permitir CPU» o usa «2D rápido».</span>"
@@ -179,7 +217,7 @@ def mostrar(carpeta="salidas_hidro"):
                 if tipo == "3d" and estado.get("blender") is None:
                     prog(0.01, "Instalando Blender (una sola vez por sesión, ≈1 min)…")
                     print("Instalando Blender (una sola vez por sesión, ≈1 min)…"); estado["blender"] = mh.instalar_blender()
-                print(f"Generando mapa hidrológico {'3D' if tipo == '3d' else '2D'} de {dd_prov.label}…")
+                print(f"Generando mapa hidrológico {'3D' if tipo == '3d' else '2D'} de {dd_cue.label if es_cue else dd_prov.label}…")
                 fondo = cp_fondo.value if dd_fondo.value == "propio" else dd_fondo.value
                 arch = generar_una(prov, tipo, dd_dem.value, dd_cal.value, rios=(dd_rios.value if cb_rios.value else None), lagos=dd_lagos.value,
                                    min_cuenca=dd_dens.value, grosor=sl_gro.value, paleta=dd_pal.value, escala=dd_esc.value, azimut=sl_az.value,
@@ -189,7 +227,8 @@ def mostrar(carpeta="salidas_hidro"):
                                    pueblos=(n_pue.value if cb_pueblos.value else 0), picos=(n_pic.value if cb_picos.value else 0),
                                    montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
                                    red_densa=t_red.value.strip() or None, orden_min=dd_orden.value, perfil=cb_perfil.value, resaltar=cb_resaltar.value,
-                                   nombre_rio=t_rio.value.strip() or None, nacientes=(1 if cb_nac.value else 0), estilo=dd_tex.value)
+                                   nombre_rio=t_rio.value.strip() or None, nacientes=(1 if cb_nac.value else 0), estilo=dd_tex.value,
+                                   cuenca=(dd_cue.value if es_cue else None), cuencas=(t_cue.value.strip() if es_cue else None))
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -210,13 +249,13 @@ def mostrar(carpeta="salidas_hidro"):
                 base = os.path.splitext(os.path.join(carpeta, hist.value))[0]
                 descargar([os.path.join(carpeta, hist.value), base + "_dem.tif", base + "_agua.gpkg", base + "_perfil.png", base + "_perfil.csv"])
     b_redesc.on_click(redescargar); refrescar_hist()
-    panel = W.VBox([W.HTML("<h3>Mapas hidrológicos por provincia</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia, el tipo de mapa, "
+    panel = W.VBox([W.HTML("<h3>Mapas hidrológicos por provincia o por cuenca</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia (o una cuenca completa de tu archivo), el tipo de mapa, "
                            "los ríos y lagos y las capas que quieras, y pulsa <b>Generar mapa</b>. Cada mapa trae también el DEM recortado en GeoTIFF y "
                            "los ríos y lagos en GeoPackage (y el perfil del río principal en PNG y CSV). Puedes repetir con otra provincia las veces que quieras.</div>"),
-                    dd_prov, tb_tipo, dd_dem, dd_cal, caja_agua, caja_rel, caja_3d, dd_fondo, cp_fondo, t_tit, t_nom, t_aut, capas_caja, html_gpu,
+                    tb_zona, dd_prov, caja_cue, tb_tipo, dd_dem, dd_cal, caja_agua, caja_rel, caja_3d, dd_fondo, cp_fondo, t_tit, t_nom, t_aut, capas_caja, html_gpu,
                     W.HBox([cb_cpu, cb_desc]), b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
-    display(panel)
-    return dict(provincia=dd_prov, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
+    cambia_zona(None); display(panel)
+    return dict(provincia=dd_prov, zona=tb_zona, cuencas=t_cue, cargar_cuencas=cargar_cuencas, cuenca=dd_cue, solo_rios=cb_solo, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
                 agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
                           perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac),
                 relieve=dict(textura=dd_tex, paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),
