@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+trabajo*/
+salidas_*/
+blender_portable/
+*.jpg
+*.png
+*.tif
+*.zip
+datos_capas/
