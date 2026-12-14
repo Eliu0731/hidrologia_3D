@@ -52,7 +52,7 @@ En el panel se elige:
 - el **agua**: fuente de los ríos (primero tu red densa con su enlace o ruta, el orden mínimo a dibujar y cuánto completar los tramos rotos; como opción, HydroSHEDS HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo, su nombre (vacío = automático) y la leyenda;
 - el **relieve**: paleta, escala de color (del país o de la provincia), sombreado y dirección de la luz;
 - en el 3D: exageración, inclinación de la cámara y luz (sol o HDRI);
-- el **fondo**, título, nombre y las **capas**: pueblos, picos, montañas y ríos.
+- el **fondo**, título, nombre, elaboración y las **capas**: pueblos, picos, montañas y ríos.
 
 No hace falta ninguna cuenta.
 
@@ -78,5 +78,5 @@ Línea de comandos: `python mapa_hidro.py "San José de Ocoa" --tipo 2d --red-de
 Para volver a calcular la red derivada del relieve: `pip install pysheds` y `python hidro.py`.
 
 ## Créditos
-@elisaurysuárez.
+@elisaurysuárez | Inspirado en Milos Popovic.
 Datos: HydroSHEDS (Lehner y Grill, 2013; Messager et al., 2016), AWS Terrain Tiles (SRTM), IGN, GeoNames, OpenStreetMap. HDRI: Poly Haven (CC0).

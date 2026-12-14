@@ -15,9 +15,9 @@ AQUI = os.path.dirname(os.path.abspath(__file__))
 LIMITES = os.path.join(AQUI, "provincias.gpkg")
 CAMPO = "TOPONIMIA"
 EPSG = 32619
-AUTOR = "@elisaurysuárez"              # autor fijo de los créditos
+AUTOR = "@elisaurysuárez"              # autor de los créditos si no se pasa otro (relieve.AUTOR = "...")
 FUENTE_LIMITE = "IGN"
-INSPIRACION = ""                        # sin «Inspirado en …» en los créditos
+INSPIRACION = "Inspirado en Milos Popovic"
 NOMBRES_DEM = {"cop30": "Copernicus GLO-30", "gem15": "GEM-15 © Google (CC BY 4.0)", "terrarium": "AWS Terrarium (SRTM)"}
 RES_DEM = {"cop30": 30, "gem15": 15, "terrarium": 20}
 UA = {"User-Agent": "hidrologia_3d/1.0"}
