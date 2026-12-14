@@ -18,7 +18,7 @@ Hay dos tipos de mapa:
 - **2D rápido** (`mapa_hidro.generar(..., tipo="2d")`): en segundos y sin GPU.
 
 ## Datos
-- **Red densa propia** (recomendada): cualquier capa de líneas de ríos (GeoPackage, shapefile en zip o GeoJSON), por ejemplo la que sale de QGIS, SAGA o GRASS sobre un DEM. En el panel se pega su **enlace de Google Drive** (compartido como «Cualquier persona con el enlace»; se baja una vez por sesión con `gdown`) o, con Drive montado, su ruta. `red_densa.py`:
+- **Red densa propia** (la fuente por defecto, siempre la primera del panel): cualquier capa de líneas de ríos (GeoPackage, shapefile en zip o GeoJSON), por ejemplo la que sale de QGIS, SAGA o GRASS sobre un DEM. En el panel se pega su **enlace de Google Drive** (compartido como «Cualquier persona con el enlace»; se baja una vez por sesión con `gdown`) o, con Drive montado, su ruta. `red_densa.py`:
   - une los extremos de los tramos (tolerancia 1 m) y toma el sentido del agua del sentido de las líneas; si no es coherente, lo saca del relieve (en cada red conectada el agua sale por el extremo más bajo);
   - completa los **tramos rotos**: un tramo suelto cuyo extremo queda a pocos metros de otro río y apunta hacia él se une a ese río con un segmento recto (en el panel, «Tramos rotos»: no tocar la red, o huecos de hasta 25, 75 o 150 m; 75 m por defecto). Los extremos que miran hacia otro lado no se tocan, para no inventar uniones;
   - calcula el **orden de Strahler** sobre la red **completa**, no sobre el recorte de la provincia, para que un río que llega de otra provincia traiga su orden real; lo guarda en caché con los km aguas arriba de cada tramo;
@@ -27,7 +27,7 @@ Hay dos tipos de mapa:
   - su **nombre** sale de la propia red (si trae un campo de nombre), de OpenStreetMap (el cauce con nombre que más lo acompaña) o de GeoNames (el cauce marcado más aguas abajo junto a él), y va en el título del perfil: «Perfil longitudinal del río Ocoa». Si no se encuentra, dice «del río principal»; en el panel puedes escribirlo a mano en «Río principal»;
   - la **naciente** del río principal se marca con un círculo azul y su **altura**: «Río Yuna · nace a 1 076 m» (si entra desde otra provincia dice «entra a … m»). Desde Python, `nacientes=3` marca también las de sus grandes afluentes;
   - su **perfil longitudinal** sale del DEM del mapa: la línea fina es el DEM tal cual y la gruesa, el perfil corregido para que no suba nunca aguas abajo (quita puentes, árboles y celdas mezcladas con las laderas).
-- **Ríos**: [HydroSHEDS HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers). El grosor sigue `DIS_AV_CMS` (caudal medio, m³/s) en escala logarítmica de 0,03 a 100 m³/s. Se descarga la primera vez (≈1 GB, una vez por sesión) y se recorta a La Española en `trabajo_hidro/`.
+- **Ríos con HydroSHEDS** (opción del panel): [HydroSHEDS HydroRIVERS v1.0](https://www.hydrosheds.org/products/hydrorivers). El grosor sigue `DIS_AV_CMS` (caudal medio, m³/s) en escala logarítmica de 0,03 a 100 m³/s. Se descarga la primera vez (≈1 GB, una vez por sesión) y se recorta a La Española en `trabajo_hidro/`.
   - Si el servidor de HydroSHEDS no responde, el mapa usa la **red derivada del relieve** que trae el repositorio (`datos/rios_dem_espanola.gpkg`). Se calculó con `pysheds` sobre SRTM a 90 m (cuencas ≥ 2 km², sin el mar ni el fondo del lago Enriquillo), con un caudal estimado de 0,02 m³/s por km² de cuenca. Los créditos dicen cuál se usó.
 - **Lagos**: [HydroSHEDS HydroLAKES v1.0](https://www.hydrosheds.org/products/hydrolakes), u OpenStreetMap (embalses y lagunas de 5 ha o más) como alternativa.
 - **Relieve**: AWS Terrarium (SRTM, como Milos) por defecto; también Copernicus GLO-30 y GEM-15.
@@ -49,7 +49,7 @@ Junto a cada mapa se escriben dos archivos:
 
 En el panel se elige:
 - la **zona**: una provincia (las 32) o una **cuenca completa** de tu archivo de cuencas (pega su enlace y pulsa «Cargar cuencas»), el tipo (3D o 2D), el relieve y la calidad;
-- el **agua**: fuente de los ríos (red densa con su enlace o ruta, el orden mínimo a dibujar y cuánto completar los tramos rotos; HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo, su nombre (vacío = automático) y la leyenda;
+- el **agua**: fuente de los ríos (primero tu red densa con su enlace o ruta, el orden mínimo a dibujar y cuánto completar los tramos rotos; como opción, HydroSHEDS HydroRIVERS o la red del relieve con su densidad), grosor, lagos, perfil del río principal, resaltarlo, su nombre (vacío = automático) y la leyenda;
 - el **relieve**: paleta, escala de color (del país o de la provincia), sombreado y dirección de la luz;
 - en el 3D: exageración, inclinación de la cámara y luz (sol o HDRI);
 - el **fondo**, título, nombre, elaboración y las **capas**: pueblos, picos, montañas y ríos.
@@ -61,17 +61,19 @@ El 3D usa **siempre la GPU** cuando la sesión la tiene, y por eso el cuaderno s
 **Python:**
 ```python
 import mapa_hidro as mh
-mh.generar("Peravia", tipo="2d", leyenda=True)                    # devuelve [imagen, _dem.tif, _agua.gpkg, _perfil.png, _perfil.csv]
-mh.generar("Peravia", rios="densa", red_densa="https://drive.google.com/file/d/…/view", orden_min=2, leyenda=True, pueblos=6, picos=4)
+red = "https://drive.google.com/file/d/…/view"                    # tu red densa (siempre la fuente por defecto)
+mh.generar("Peravia", tipo="2d", red_densa=red, leyenda=True)     # devuelve [imagen, _dem.tif, _agua.gpkg, _perfil.png, _perfil.csv]
+mh.generar("Peravia", red_densa=red, orden_min=2, leyenda=True, pueblos=6, picos=4)
 import cuencas as cu
 ruta = cu.obtener("https://drive.google.com/file/d/…/view")      # archivo de cuencas
 cu.lista(ruta, solo_rios=True)[:3]                                 # [("Cuenca del río Dulce · 154 km²", "21"), …] de menor a mayor
-mh.generar(None, tipo="2d", cuenca=cu.mas_pequena(ruta, solo_rios=True), cuencas=ruta, rios="densa", red_densa="…", escala="provincia")
+mh.generar(None, tipo="2d", cuenca=cu.mas_pequena(ruta, solo_rios=True), cuencas=ruta, red_densa=red, escala="provincia")
 mh.generar("Peravia", tipo="3d", blender=mh.instalar_blender(), gpu=True, ancho=3000, muestras=32,
-           rios="hydrorivers", lagos="hydrolakes", min_cuenca=25, grosor=1.0, paleta="milos", pueblos=6, picos=4)
+           rios="hydrorivers", lagos="hydrolakes", min_cuenca=25,   # opción: HydroSHEDS en vez de la red densa
+           grosor=1.0, paleta="milos", pueblos=6, picos=4)
 ```
 
-Línea de comandos: `python mapa_hidro.py "San José de Ocoa" --tipo 2d --leyenda`, o para la cuenca más pequeña con nombre de río: `python mapa_hidro.py --cuencas cuencas.gpkg --cuenca menor --rios densa --red-densa red.gpkg --escala provincia`.
+Línea de comandos: `python mapa_hidro.py "San José de Ocoa" --tipo 2d --red-densa red.gpkg --leyenda` (con HydroSHEDS: `--rios hydrorivers`), o para la cuenca más pequeña con nombre de río: `python mapa_hidro.py --cuencas cuencas.gpkg --cuenca menor --red-densa red.gpkg --escala provincia`.
 
 Para volver a calcular la red derivada del relieve: `pip install pysheds` y `python hidro.py`.
 

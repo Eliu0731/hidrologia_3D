@@ -38,7 +38,7 @@ MSG_SIN_GPU = ("Esta sesión de Colab no tiene GPU y el mapa 3D usa Blender, que
                "Si de verdad quieres seguir por CPU, marca «Permitir CPU» en el panel y vuelve a generar. El tipo «2D rápido» no necesita GPU.")
 
 
-def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="hydrorivers", lagos="hydrolakes", min_cuenca=None, grosor=1.0,
+def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="densa", lagos="hydrolakes", min_cuenca=None, grosor=1.0,
                 paleta="milos", escala="pais", azimut=315, exag=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
                 carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos",
@@ -214,6 +214,10 @@ def mostrar(carpeta="salidas_hidro"):
             if es_cue and dd_cue.value is None:
                 barra.bar_style = "warning"; etq.value = "<span style='font:12px sans-serif;color:#b00'><b>Falta la cuenca.</b> Pega el enlace y pulsa «Cargar cuencas».</span>"
                 print("Pega el enlace de tu archivo de cuencas, pulsa «Cargar cuencas» y elige una."); b_gen.disabled = False; return
+            if cb_rios.value and dd_rios.value == "densa" and not t_red.value.strip():
+                barra.bar_style = "warning"; etq.value = ("<span style='font:12px sans-serif;color:#b00'><b>Falta tu red densa.</b> Pega su enlace de Drive o su ruta, "
+                                                          "o elige HydroSHEDS en «Ríos».</span>")
+                print("Pega el enlace de Drive de tu red densa (o su ruta) en «Red densa», o elige HydroSHEDS en «Ríos»."); b_gen.disabled = False; return
             if tipo == "3d" and not estado["gpu"] and not cb_cpu.value:          # se detiene antes de instalar Blender
                 barra.bar_style = "warning"; barra.value = 0
                 etq.value = "<span style='font:12px sans-serif;color:#b00'><b>Detenido: no hay GPU.</b> Cambia a GPU T4, marca «Permitir CPU» o usa «2D rápido».</span>"
