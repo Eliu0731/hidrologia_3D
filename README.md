@@ -7,7 +7,7 @@ Mapas por provincia de los **ríos, lagos y el relieve** de la República Domini
 Es una réplica en Python de los «Hydrologic map» de Milos Popovic ([3d-river-maps](https://github.com/milos-agathon/3d-river-maps)), escritos en R con HydroSHEDS, `elevatr` y `rayshader`.
 
 Composición, como la de Milos:
-- **Título** arriba a la izquierda: «Mapa hidrológico» y el nombre de la provincia en mayúsculas.
+- **Título** arriba a la izquierda: el nombre de la provincia (o de la cuenca) en mayúsculas, sin la línea «Mapa hidrológico». Si quieres una línea encima, escríbela en «Título» del panel.
 - **Créditos** abajo a la izquierda: autor e inspiración, y en otra línea las fuentes de datos.
 - **Leyenda de grosores** (orden de Strahler o caudal).
 - **Perfil longitudinal del río principal** bajo el mapa, con el río resaltado en azul claro.

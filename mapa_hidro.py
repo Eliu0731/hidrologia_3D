@@ -386,8 +386,8 @@ def _leyenda_caudal(dr, x, y, S, leyenda, tinta, fuentes_):
 
 
 def componer(mapa, titulo, nombre, pie, fondo=None, encima=None, leyenda=None, perfil=None, sub=None):
-    """Lienzo final: `mapa` (RGBA) sobre fondo crema, título en dos líneas arriba a la izquierda («Mapa hidrológico» y la provincia en
-    versales) y créditos abajo a la izquierda, como el mapa de Milos. Si el mapa ocupa esas esquinas, se abre sitio arriba o abajo.
+    """Lienzo final: `mapa` (RGBA) sobre fondo crema, título arriba a la izquierda (la provincia en versales, con una línea de título
+    encima solo si se da `titulo`) y créditos abajo a la izquierda, como el mapa de Milos. Si el mapa ocupa esas esquinas, se abre sitio arriba o abajo.
     sub: línea pequeña bajo el nombre (p. ej. las provincias que cubre una cuenca); se parte en varias líneas si es larga."""
     Tm = tema(fondo); FON, TIN, SUA = Tm["fondo"], Tm["tinta"], Tm["suave"]
     mw, mh = mapa.size; S = max(mw, mh) / 4000.0
@@ -405,7 +405,8 @@ def componer(mapa, titulo, nombre, pie, fondo=None, encima=None, leyenda=None, p
                 else: subl.append(parte)
                 nuevo = False
     tw = int(max([tmp.textlength(titulo, font=f1), tmp.textlength(nombre, font=f2)] + [tmp.textlength(l, font=fs) for l in subl])) + int(40 * S)
-    th = int(360 * S) + int(80 * S) * len(subl)
+    d1 = int(140 * S) if titulo else 0                                  # sin título, el nombre sube a la primera línea
+    th = int(360 * S) - int(140 * S) + d1 + int(80 * S) * len(subl)
     fp = fuente("Serif", 46 * S); lineas = pie.split("\n")
     pw = int(max(tmp.textlength(l, font=fp) for l in lineas)) + int(40 * S); ph = int(70 * S * len(lineas)) + int(30 * S)
     lw = int(560 * S) if leyenda else 0; lh = int((80 + 62 * len(_valores_leyenda(leyenda)[1])) * S) if leyenda else 0
@@ -424,9 +425,9 @@ def componer(mapa, titulo, nombre, pie, fondo=None, encima=None, leyenda=None, p
     if perfil is not None: img.alpha_composite(perfil, (CW - pad - perfil.width, oy + mh + int(60 * S)))
     img = img.convert("RGB"); dr = ImageDraw.Draw(img)
     ty = pad + int(20 * S)
-    dr.text((pad, ty), titulo, font=f1, fill=TIN, anchor="lt")
-    dr.text((pad, ty + int(140 * S)), nombre, font=f2, fill=TIN, anchor="lt")
-    for k, l in enumerate(subl): dr.text((pad, ty + int(360 * S) + int(80 * S) * k), l, font=fs, fill=SUA, anchor="lt")
+    if titulo: dr.text((pad, ty), titulo, font=f1, fill=TIN, anchor="lt")
+    dr.text((pad, ty + d1), nombre, font=f2, fill=TIN, anchor="lt")
+    for k, l in enumerate(subl): dr.text((pad, ty + d1 + int(220 * S) + int(80 * S) * k), l, font=fs, fill=SUA, anchor="lt")
     yb = CH - pad + int(60 * S) - int(70 * S) * (len(lineas) - 1)
     for k, l in enumerate(lineas): dr.text((pad, yb + int(70 * S) * k), l, font=fp if k else fuente("SerifBold", 46 * S), fill=SUA if k else TIN, anchor="ls")
     if leyenda:
@@ -539,7 +540,7 @@ def exportar_perfil(D, base, fondo=None):
 
 
 def _textos(D, titulo, nombre, autor, extras=()):
-    titulo = "Mapa hidrológico" if titulo is None else titulo
+    titulo = "" if titulo is None else titulo                           # sin título arriba: solo el nombre (se puede escribir uno en el panel)
     if nombre is None: nombre = (rl.bonito(D["provincia"]) if D.get("ambito", "provincia") == "provincia" else D["provincia"]).upper()
     datos = []
     if D["fuente_rios"]: datos.append(hidro.CREDITOS[D["fuente_rios"]])
@@ -670,7 +671,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
     rios: "hydrorivers" (HydroSHEDS; si no responde, se usa "dem"), "dem" (red derivada del relieve) o None. lagos: "hydrolakes", "osm" o None.
     min_cuenca: km² mínimos de cuenca de un tramo para dibujarlo (None: todos; HydroRIVERS empieza en 10 km² y la red del relieve en 2 km²). paleta: ver PALETAS (solo en las texturas «milos» y «detalle»). estilo: textura del relieve, ver TEXTURAS. escala: "pais"
     (misma tinta para la misma altura en todas las provincias) o "provincia" (de su mínimo a su máximo). exag: exageración del sombreado.
-    grosor: multiplica el grosor de los ríos. titulo / nombre: las dos líneas del título («Mapa hidrológico» y la provincia).
+    grosor: multiplica el grosor de los ríos. titulo / nombre: línea opcional sobre el nombre (vacía por defecto) y el nombre (la provincia o la cuenca).
     Solo 3D: factor (exageración del relieve), phi (inclinación de la cámara), luz ("sol" o "hdri"). Capas: pueblos, picos, montanas (cuántos).
     rios="densa": red densa propia (red_densa = enlace de Drive o ruta), grosor según el orden de Strahler, solo desde orden_min.
     hueco: con la red densa, completa los tramos rotos (huecos de hasta esos metros) uniéndolos al río al que llegan; 0 no los toca.

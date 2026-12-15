@@ -173,7 +173,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
     dd_fondo = W.Dropdown(options=FONDOS_PANEL, value="crema", description="Fondo", layout=ancho(), style=est)
     cp_fondo = W.ColorPicker(value="#faf9f3", description="Color propio", concise=False, layout=W.Layout(width="300px", display="none"), style=est)
     dd_fondo.observe(lambda _: setattr(cp_fondo.layout, "display", "" if dd_fondo.value == "propio" else "none"), names="value")
-    t_tit = W.Text(value="", description="Título", placeholder="vacío = «Mapa hidrológico»", layout=ancho(), style=est)
+    t_tit = W.Text(value="", description="Título", placeholder="vacío = sin título, solo el nombre", layout=ancho(), style=est)
     t_nom = W.Text(value="", description="Nombre", placeholder="vacío = la provincia o la cuenca en mayúsculas", layout=ancho(), style=est)
     t_aut = W.Text(value="", description="Elaboración", placeholder=f"vacío = {rl.AUTOR}", layout=ancho(), style=est)
     # capas
