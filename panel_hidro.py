@@ -7,7 +7,13 @@ lagos y relieve sombreado) en 3D o en 2D, al estilo de los «Hydrologic map» de
 No hace falta ninguna cuenta. Ríos: tu red densa propia (enlace de Drive o ruta; orden de Strahler), HydroSHEDS HydroRIVERS (se descarga una vez por sesión) o la red derivada del relieve que trae el repositorio.
 Lagos: HydroSHEDS HydroLAKES u OpenStreetMap. Relieve: AWS Terrarium (como Milos), Copernicus GLO-30 o GEM-15. Límites: IGN (provincias.gpkg).
 Blender usa siempre la GPU cuando la sesión la tiene; sin GPU, el 3D se detiene antes de instalar Blender salvo que se marque «Permitir CPU»."""
-import os, subprocess, time, traceback
+import os, sys, subprocess, time, traceback
+AQUI_ = os.path.dirname(os.path.abspath(__file__))
+# Que los demás módulos se lean siempre de esta copia del repositorio y no de una versión vieja que quedó en memoria
+# (por ejemplo, de otra carpeta hidrologia_3D clonada antes en la misma sesión de Colab).
+if sys.path[:1] != [AQUI_]: sys.path.insert(0, AQUI_)
+for _m in ("relieve", "hidro", "mapa_hidro", "gem15", "capas", "capas_geo", "cuencas", "red_densa", "nombre_rio", "render_bl", "preparar_hidrosheds"):
+    sys.modules.pop(_m, None)
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 DEMS = {"SRTM / AWS Terrarium (~20 m, como Milos)": "terrarium", "Copernicus GLO-30 (30 m)": "cop30", "GEM-15 de Google (15 m, más detalle)": "gem15"}
@@ -81,7 +87,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                      "río principal y su perfil se hacen con la cuenca completa, aunque pase por varias provincias.</span>")
     caja_cue = W.VBox([W.HBox([t_cue, b_cue]), W.HBox([dd_cue, cb_solo]), cb_cubre, lbl_cue])
     estado_cue = dict(ruta=None)
-    import cuencas as _cu; cu_repo = _cu.REPO
+    import cuencas as _cu; cu_repo = getattr(_cu, "REPO", os.path.join(AQUI_, "datos", "cuencas.gpkg"))
 
     def cargar_cuencas(_=None):
         import cuencas as cu
