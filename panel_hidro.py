@@ -116,7 +116,8 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
     dd_cal = W.Dropdown(options=list(CALIDAD_3D), description="Calidad", layout=ancho(), style=est)
     # agua
     dd_rios = W.Dropdown(options=list(RIOS.items()), value="densa", description="Ríos", layout=ancho(), style=est)
-    t_red = W.Text(value=str(red_densa or "").strip(), description="Red densa", placeholder="enlace de Drive del .gpkg o ruta /content/drive/MyDrive/…", layout=ancho(), style=est)
+    import red_densa as _rd
+    t_red = W.Text(value=str(red_densa or "").strip() or getattr(_rd, "FIJA", ""), description="Red densa", placeholder="enlace de Drive del .gpkg o ruta /content/drive/MyDrive/…", layout=ancho(), style=est)
     b_drive = W.Button(description="Montar mi Drive", icon="hdd-o", layout=W.Layout(width="160px"))
     lbl_red = W.HTML("<span style='font:11px sans-serif;color:#777'>Pega el enlace de Drive de tu red densa (compartida como «Cualquier persona con el "
                      "enlace»; se baja una vez por sesión) o monta tu Drive y pega la ruta del archivo. El orden de Strahler se calcula una vez para "

@@ -40,11 +40,15 @@ def _ruta_vector(archivo):
     return archivo
 
 
+# Red densa de ríos de RD que se usa por defecto (Google Drive, compartida con «cualquiera con el enlace»)
+FIJA = "https://drive.google.com/file/d/10Jtpw-UytFPErBC_T52Z01viBw1UNupJ/view"
+
 def obtener(fuente, trabajo="trabajo_hidro", progreso=None, que="la red densa", prefijo="red_densa"):
     """Ruta local de un archivo vectorial (la red densa o las cuencas). fuente: ruta de un archivo (por ejemplo en /content/drive/MyDrive/…
     con Drive montado) o enlace de Google Drive compartido como «cualquier persona con el enlace» (se baja una vez con gdown y queda en `trabajo`)."""
     P = progreso or (lambda f, t="": None)
     fuente = str(fuente or "").strip()
+    if not fuente and prefijo == "red_densa": fuente = FIJA          # sin enlace: la red densa fija
     if not fuente: raise SystemExit(f"Falta {que}: pega en el panel el enlace de Drive del archivo o su ruta.")
     if os.path.exists(fuente): return _ruta_vector(fuente)
     fid = id_drive(fuente)
