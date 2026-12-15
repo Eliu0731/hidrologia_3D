@@ -436,6 +436,23 @@ def componer(mapa, titulo, nombre, pie, fondo=None, encima=None, leyenda=None, p
     return img
 
 
+def altura_dem(D, radio=300.0):
+    """altura(x, y) -> metros (o None): lo más alto del DEM del mapa a menos de `radio` m del punto UTM (la cumbre junto al pico de
+    GeoNames, cuya posición puede estar corrida); así la altitud de los picos sale del DEM y no de GeoNames."""
+    z, R = D["z"], D["R"]
+    r = max(1, int(round(radio / R["RES"])))
+    yy, xx = np.mgrid[-r:r + 1, -r:r + 1]; disco = (xx * xx + yy * yy) <= r * r
+    def altura(x, y):
+        cx = int((x - R["X0"]) / R["RES"]); cy = int((R["Y1"] - y) / R["RES"])
+        if not (0 <= cx < z.shape[1] and 0 <= cy < z.shape[0]): return None
+        y0, x0 = cy - r, cx - r
+        v = z[max(0, y0):cy + r + 1, max(0, x0):cx + r + 1]
+        m = disco[max(0, y0) - y0:max(0, y0) - y0 + v.shape[0], max(0, x0) - x0:max(0, x0) - x0 + v.shape[1]]
+        v = v[m & np.isfinite(v)]
+        return float(v.max()) if v.size else None
+    return altura
+
+
 def dibujar_nacientes(img, D, P, u, fnt):
     """Marca dónde nace cada río principal (círculo azul) con su altura. P(x, y) -> (px, py) en `img` (2D o render 3D)."""
     if not D.get("nacientes"): return img
@@ -674,7 +691,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
         if hay:
             P(0.80, "Dibujando pueblos, picos y montañas…")
             encima = cc.dibujar(Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D["geom"], D["R"]["X0"], D["R"]["Y1"], m_px, max(mapa.size) / 4000.0, fnt,
-                                carpeta_datos, D["nombre"], pueblos, picos, montanas, False, False)
+                                carpeta_datos, D["nombre"], pueblos, picos, montanas, False, False, altura=altura_dem(D))
         u_ley = max(mapa.size) / 4000.0
         if D.get("nacientes"):
             X0, Y1 = D["R"]["X0"], D["R"]["Y1"]
@@ -690,7 +707,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
         if hay:
             P(0.85, "Dibujando pueblos, picos y montañas sobre el render…")
             encima = cc.dibujar(Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D["geom"], 0, 0, m_px, max(mapa.size) / 4000.0, fnt, carpeta_datos,
-                                D["nombre"], pueblos, picos, montanas, False, False, que="rotulos", proyectar=proyectar)
+                                D["nombre"], pueblos, picos, montanas, False, False, que="rotulos", proyectar=proyectar, altura=altura_dem(D))
         u_ley = D["R"]["RES"] * max(D["R"]["W"], D["R"]["H"]) / (4000.0 * m_px)          # grosor de los ríos en px del render
         if D.get("nacientes"):
             encima = dibujar_nacientes(encima if encima is not None else Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D, proyectar,

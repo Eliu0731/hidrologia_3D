@@ -72,10 +72,13 @@ def pueblos(geom, carpeta_datos, n=6):
         print("  (pueblos no disponibles:", repr(e)[:90], ")"); return []
 
 
-def cimas(geom, carpeta_datos, n=4):
-    """Hasta n picos (nombre, altitud_o_None, x, y) dentro de geom (GeoNames 'PK'/'MT'/'HLL'), los más altos primero."""
+def cimas(geom, carpeta_datos, n=4, altura=None):
+    """Hasta n picos (nombre, altitud_o_None, x, y) dentro de geom (GeoNames 'PK'/'MT'/'HLL'), los más altos primero.
+    De GeoNames salen solo el nombre y la posición. altura(x, y) -> metros o None: la altitud se lee del DEM del mapa (la cumbre cerca
+    del punto); sin DEM no se rotula altitud, nunca se usa la de GeoNames."""
     try:
         gn = _a_utm([r for r in _geonames(carpeta_datos) if r[7] in ("PK", "MT", "HLL")])
+        gn = [(c[0], c[1], c[2], (altura(c[4], c[5]) if altura else None), c[4], c[5]) for c in gn]
         gn.sort(key=lambda c: -(c[3] or 0))
         return [(c[0], c[3], c[4], c[5]) for c in _min_sep(gn, geom, n, 6000)]
     except Exception as e:

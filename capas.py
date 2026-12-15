@@ -30,12 +30,13 @@ def _texto_halo(dr, xy, t, fo, fill, halo, anchor="lm"):
 
 
 def dibujar(img, geom, X0, Y1, m_px, u, fnt, carpeta_datos="datos_capas", slug="prov", pueblos=0, picos=0, montanas=0, rios=False, construida=False, caja=None,
-            que="todo", proyectar=None):
+            que="todo", proyectar=None, altura=None):
     """Dibuja las capas sobre `img` (PIL, RGB o RGBA; se conserva la transparencia) y devuelve la imagen RGBA.
     geom: límite de la provincia (EPSG:32619); (X0, Y1): coordenadas UTM de la esquina superior izquierda de `img`; m_px: metros por píxel de `img`;
     u: escala de tipografías (1 = mapa de ~4000 px); fnt(negrita, px) -> fuente PIL; caja = (x0, y0, x1, y1) zona donde se permiten rótulos.
     que: "todo", "fondo" (solo ríos y huella construida) o "rotulos" (solo pueblos, picos y montañas).
-    proyectar(x, y) -> (px, py): posición de un punto UTM en `img` (para el render 3D inclinado); si no se da, se usa X0, Y1 y m_px."""
+    proyectar(x, y) -> (px, py): posición de un punto UTM en `img` (para el render 3D inclinado); si no se da, se usa X0, Y1 y m_px.
+    altura(x, y) -> metros o None: altitud del DEM del mapa para rotular los picos (sin ella, los picos van solo con su nombre)."""
     if not hay_capas(pueblos, picos, montanas, rios, construida): return img
     if que == "fondo": pueblos = picos = montanas = 0
     if que == "rotulos": rios = construida = False
@@ -106,9 +107,9 @@ def dibujar(img, geom, X0, Y1, m_px, u, fnt, carpeta_datos="datos_capas", slug="
     if picos:
         try:
             fo = fnt(False, 54 * u)
-            for nom, alt, x, y in cg.cimas(geom, carpeta_datos, picos):
+            for nom, alt, x, y in cg.cimas(geom, carpeta_datos, picos, altura):
                 px, py = P(x, y)
-                if rotulo(x, y, f"{nom} · {alt} m" if alt else nom, fo, TINTA + (255,), dist=30 * u): triangulo(px, py)
+                if rotulo(x, y, f"{nom} · {alt:,.0f} m".replace(",", " ") if alt else nom, fo, TINTA + (255,), dist=30 * u): triangulo(px, py)
         except Exception as e:
             print("  (picos: no se pudieron dibujar:", repr(e)[:90], ")")
     return Image.alpha_composite(img.convert("RGBA"), capa)
