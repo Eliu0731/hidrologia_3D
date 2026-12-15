@@ -72,13 +72,30 @@ def pueblos(geom, carpeta_datos, n=6):
         print("  (pueblos no disponibles:", repr(e)[:90], ")"); return []
 
 
+# Picos de GeoNames con otro nombre oficial: nombre en GeoNames -> (nombre que sale en el mapa, latitud y longitud de la cumbre en el DEM).
+PICOS_CORREGIDOS = {
+    "Monte Siete Picos": ("Loma Siete Picos", 18.73575, -70.16419),          # la más alta de la Sierra de Yamasá (Decreto 659-21); cumbre en Terrarium
+}
+
+
 def cimas(geom, carpeta_datos, n=4, altura=None):
     """Hasta n picos (nombre, altitud_o_None, x, y) dentro de geom (GeoNames 'PK'/'MT'/'HLL'), los más altos primero.
-    De GeoNames salen solo el nombre y la posición. altura(x, y) -> metros o None: la altitud se lee del DEM del mapa (la cumbre cerca
-    del punto); sin DEM no se rotula altitud, nunca se usa la de GeoNames."""
+    De GeoNames salen solo el nombre y la posición. altura(x, y) -> metros o None: la altitud se lee del DEM del mapa (la cumbre a menos de 1 km
+    del punto, y el triángulo se pone en esa cumbre); sin DEM no se rotula altitud, nunca se usa la de GeoNames."""
     try:
         gn = _a_utm([r for r in _geonames(carpeta_datos) if r[7] in ("PK", "MT", "HLL")])
-        gn = [(c[0], c[1], c[2], (altura(c[4], c[5]) if altura else None), c[4], c[5]) for c in gn]
+        T = Transformer.from_crs(4326, UTM, always_xy=True); arr = []
+        for c in gn:
+            nom, x, y = c[0], c[4], c[5]
+            if nom in PICOS_CORREGIDOS:                                       # nombre oficial y cumbre conocida
+                nom, la, lo = PICOS_CORREGIDOS[nom]; x, y = T.transform(lo, la)
+            z = None
+            if altura is not None:
+                cu = altura.cumbre(x, y) if hasattr(altura, "cumbre") else None
+                if cu: z, x, y = cu                                           # el triángulo va en la cumbre del DEM
+                else: z = altura(x, y)
+            arr.append((nom, c[1], c[2], z, x, y))
+        gn = arr
         gn.sort(key=lambda c: -(c[3] or 0))
         return [(c[0], c[3], c[4], c[5]) for c in _min_sep(gn, geom, n, 6000)]
     except Exception as e:

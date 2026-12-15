@@ -440,9 +440,10 @@ def componer(mapa, titulo, nombre, pie, fondo=None, encima=None, leyenda=None, p
 PICOS_DEM = "terrarium"                                                   # DEM de las alturas de los picos, sea cual sea el del relieve
 
 
-def altura_dem(D, trabajo="trabajo_hidro", radio=300.0, fuente=PICOS_DEM):
+def altura_dem(D, trabajo="trabajo_hidro", radio=1000.0, fuente=PICOS_DEM):
     """altura(x, y) -> metros (o None): lo más alto del DEM `fuente` (AWS Terrarium por defecto, aunque el relieve use otro DEM) a menos de
-    `radio` m del punto UTM (la cumbre junto al pico de GeoNames, cuya posición puede estar corrida); así la altitud de los picos sale
+    `radio` m del punto UTM (la cumbre junto al pico de GeoNames, cuya posición suele estar corrida cientos de metros de la cima);
+    altura.cumbre(x, y) -> (metros, x, y) da además dónde está esa cumbre, para poner ahí el triángulo. Así la altitud de los picos sale
     siempre del mismo DEM y no de GeoNames. Ese DEM se lee en la rejilla del mapa solo si hace falta (la primera vez que se pide un pico)."""
     R = D["R"]; c = {}
     r = max(1, int(round(radio / R["RES"])))
@@ -457,15 +458,20 @@ def altura_dem(D, trabajo="trabajo_hidro", radio=300.0, fuente=PICOS_DEM):
                     print(f"  (alturas de picos: no se pudo leer {rl.nombre_dem(fuente)}: {repr(e)[:80]}; se usa el DEM del relieve)"); c["z"] = D["z"]
         return c["z"]
 
-    def altura(x, y):
+    def cumbre(x, y):
         z = rejilla_z()
         cx = int((x - R["X0"]) / R["RES"]); cy = int((R["Y1"] - y) / R["RES"])
         if not (0 <= cx < z.shape[1] and 0 <= cy < z.shape[0]): return None
-        y0, x0 = cy - r, cx - r
-        v = z[max(0, y0):cy + r + 1, max(0, x0):cx + r + 1]
-        m = disco[max(0, y0) - y0:max(0, y0) - y0 + v.shape[0], max(0, x0) - x0:max(0, x0) - x0 + v.shape[1]]
-        v = v[m & np.isfinite(v)]
-        return float(v.max()) if v.size else None
+        ya, xa = max(0, cy - r), max(0, cx - r)
+        v = z[ya:cy + r + 1, xa:cx + r + 1]
+        m = disco[ya - (cy - r):ya - (cy - r) + v.shape[0], xa - (cx - r):xa - (cx - r) + v.shape[1]] & np.isfinite(v)
+        if not m.any(): return None
+        i, j = np.unravel_index(np.argmax(np.where(m, v, -np.inf)), v.shape)
+        return float(v[i, j]), R["X0"] + (xa + j + 0.5) * R["RES"], R["Y1"] - (ya + i + 0.5) * R["RES"]
+
+    def altura(x, y):
+        c_ = cumbre(x, y); return c_[0] if c_ else None
+    altura.cumbre = cumbre
     return altura
 
 
