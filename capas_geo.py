@@ -96,8 +96,11 @@ def cimas(geom, carpeta_datos, n=4, altura=None):
                 else: z = altura(x, y)
             arr.append((nom, c[1], c[2], z, x, y))
         gn = arr
-        gn.sort(key=lambda c: -(c[3] or 0))
-        return [(c[0], c[3], c[4], c[5]) for c in _min_sep(gn, geom, n, 6000)]
+        nombres = {v[0] for v in PICOS_CORREGIDOS.values()}
+        gn.sort(key=lambda c: (c[0] not in nombres, -(c[3] or 0)))          # los corregidos primero, luego los más altos
+        # la cumbre puede caer justo en el borde (una divisoria): se acepta hasta 300 m fuera del límite; los picos que van a dar
+        # a la misma cumbre (o a menos de 6 km) se quedan en uno solo
+        return [(c[0], c[3], c[4], c[5]) for c in _min_sep(gn, geom.buffer(300), n, 6000)]
     except Exception as e:
         print("  (picos no disponibles:", repr(e)[:90], ")"); return []
 

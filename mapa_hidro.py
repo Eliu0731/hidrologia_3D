@@ -475,11 +475,13 @@ def altura_dem(D, trabajo="trabajo_hidro", radio=1000.0, fuente=PICOS_DEM):
     return altura
 
 
-def dibujar_nacientes(img, D, P, u, fnt):
-    """Marca dónde nace cada río principal (círculo azul) con su altura. P(x, y) -> (px, py) en `img` (2D o render 3D)."""
+def dibujar_nacientes(img, D, P, u, fnt, ocupado=None):
+    """Marca dónde nace cada río principal (círculo azul) con su altura. P(x, y) -> (px, py) en `img` (2D o render 3D).
+    ocupado: lista compartida de cajas de rótulos y marcas (se amplía), para que los picos y pueblos no se encimen con las nacientes."""
     if not D.get("nacientes"): return img
     capa = Image.new("RGBA", img.size, (0, 0, 0, 0)); dr = ImageDraw.Draw(capa)
-    azul = tuple(int(c * 0.8) for c in PRINCIPAL) + (255,); ocupado = []
+    azul = tuple(int(c * 0.8) for c in PRINCIPAL) + (255,)
+    ocupado = ocupado if ocupado is not None else []
     for n in D["nacientes"]:
         px, py = P(n["x"], n["y"])
         if not (0 <= px < img.width and 0 <= py < img.height): continue
@@ -489,6 +491,7 @@ def dibujar_nacientes(img, D, P, u, fnt):
         elif n["principal"]: t = f"Río principal · {t}"
         fo = fnt(n["principal"], (56 if n["principal"] else 48) * u)
         r = (17 if n["principal"] else 13) * u
+        bm = (px - r - 4 * u, py - r - 4 * u, px + r + 4 * u, py + r + 4 * u)       # la marca: se registra tras poner su rótulo
         dr.ellipse([px - r, py - r, px + r, py + r], fill=(255, 255, 255, 255))
         dr.ellipse([px - 0.72 * r, py - 0.72 * r, px + 0.72 * r, py + 0.72 * r], fill=azul)
         dr.ellipse([px - 0.28 * r, py - 0.28 * r, px + 0.28 * r, py + 0.28 * r], fill=(255, 255, 255, 255))
@@ -496,10 +499,11 @@ def dibujar_nacientes(img, D, P, u, fnt):
         for lado in ("der", "izq", "arr", "aba"):
             d = r + 12 * u
             xy, anc = {"der": ((px + d, py), "lm"), "izq": ((px - d, py), "rm"), "arr": ((px, py - d), "md"), "aba": ((px, py + d), "ma")}[lado]
-            b = dr.textbbox(xy, t, font=fo, anchor=anc, stroke_width=sw)
+            b = dr.textbbox(xy, t, font=fo, anchor=anc, stroke_width=sw); b = (b[0] - 4 * u, b[1] - 4 * u, b[2] + 4 * u, b[3] + 4 * u)
             if b[0] >= 0 and b[2] <= img.width and b[1] >= 0 and b[3] <= img.height and \
                all(b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3] for o in ocupado):
                 ocupado.append(b); dr.text(xy, t, font=fo, fill=azul, anchor=anc, stroke_width=sw, stroke_fill=(255, 255, 255, 235)); break
+        ocupado.append(bm)
     return Image.alpha_composite(img.convert("RGBA"), capa)
 
 
@@ -709,31 +713,30 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
     if tipo == "2d":
         P(0.45, "Sombreando el relieve y dibujando ríos y lagos…")
         mapa, m_px = textura(D, lado, paleta, escala, azimut, exag, 1.0, grosor, resaltar=resaltar, estilo=estilo)
-        encima = None
-        if hay:
-            P(0.80, "Dibujando pueblos, picos y montañas…")
-            encima = cc.dibujar(Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D["geom"], D["R"]["X0"], D["R"]["Y1"], m_px, max(mapa.size) / 4000.0, fnt,
-                                carpeta_datos, D["nombre"], pueblos, picos, montanas, False, False, altura=altura_dem(D, trabajo))
-        u_ley = max(mapa.size) / 4000.0
+        encima = Image.new("RGBA", mapa.size, (0, 0, 0, 0)); ocup = []           # un solo registro de rótulos: nada se encima
         if D.get("nacientes"):
             X0, Y1 = D["R"]["X0"], D["R"]["Y1"]
-            encima = dibujar_nacientes(encima if encima is not None else Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D,
-                                       lambda x, y: ((x - X0) / m_px, (Y1 - y) / m_px), max(mapa.size) / 4000.0, fnt)
+            encima = dibujar_nacientes(encima, D, lambda x, y: ((x - X0) / m_px, (Y1 - y) / m_px), max(mapa.size) / 4000.0, fnt, ocup)
+        if hay:
+            P(0.80, "Dibujando pueblos, picos y montañas…")
+            encima = cc.dibujar(encima, D["geom"], D["R"]["X0"], D["R"]["Y1"], m_px, max(mapa.size) / 4000.0, fnt,
+                                carpeta_datos, D["nombre"], pueblos, picos, montanas, False, False, altura=altura_dem(D, trabajo), ocupado=ocup)
+        u_ley = max(mapa.size) / 4000.0
         sal = os.path.join(carpeta, f"hidro_{D['nombre']}_2d.png")
     else:
         P(0.45, "Preparando la textura y renderizando con Blender (GPU)…" if gpu else "Preparando la textura y renderizando con Blender…")
         lt = max(lado, 2 * ancho)
         mapa, m_px, proyectar = mapa_3d(D, trabajo, paleta, escala, azimut, exag, grosor, lado_textura=lt, ancho=ancho, muestras=muestras,
                                         gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz, resaltar=resaltar, estilo=estilo)
-        encima = None
+        encima = Image.new("RGBA", mapa.size, (0, 0, 0, 0)); ocup = []           # un solo registro de rótulos: nada se encima
+        if D.get("nacientes"):
+            encima = dibujar_nacientes(encima, D, proyectar, max(mapa.size) / 4000.0, fnt, ocup)
         if hay:
             P(0.85, "Dibujando pueblos, picos y montañas sobre el render…")
-            encima = cc.dibujar(Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D["geom"], 0, 0, m_px, max(mapa.size) / 4000.0, fnt, carpeta_datos,
-                                D["nombre"], pueblos, picos, montanas, False, False, que="rotulos", proyectar=proyectar, altura=altura_dem(D, trabajo))
+            encima = cc.dibujar(encima, D["geom"], 0, 0, m_px, max(mapa.size) / 4000.0, fnt, carpeta_datos,
+                                D["nombre"], pueblos, picos, montanas, False, False, que="rotulos", proyectar=proyectar, altura=altura_dem(D, trabajo),
+                                ocupado=ocup)
         u_ley = D["R"]["RES"] * max(D["R"]["W"], D["R"]["H"]) / (4000.0 * m_px)          # grosor de los ríos en px del render
-        if D.get("nacientes"):
-            encima = dibujar_nacientes(encima if encima is not None else Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D, proyectar,
-                                       max(mapa.size) / 4000.0, fnt)
         sal = os.path.join(carpeta, f"hidro_{D['nombre']}_3d.png")
     P(0.90, "Componiendo título y créditos…")
     if not os.path.exists(os.path.join(carpeta_datos, "DO.txt")): extras = []       # GeoNames no se pudo bajar: no se acredita

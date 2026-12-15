@@ -30,13 +30,14 @@ def _texto_halo(dr, xy, t, fo, fill, halo, anchor="lm"):
 
 
 def dibujar(img, geom, X0, Y1, m_px, u, fnt, carpeta_datos="datos_capas", slug="prov", pueblos=0, picos=0, montanas=0, rios=False, construida=False, caja=None,
-            que="todo", proyectar=None, altura=None):
+            que="todo", proyectar=None, altura=None, ocupado=None):
     """Dibuja las capas sobre `img` (PIL, RGB o RGBA; se conserva la transparencia) y devuelve la imagen RGBA.
     geom: límite de la provincia (EPSG:32619); (X0, Y1): coordenadas UTM de la esquina superior izquierda de `img`; m_px: metros por píxel de `img`;
     u: escala de tipografías (1 = mapa de ~4000 px); fnt(negrita, px) -> fuente PIL; caja = (x0, y0, x1, y1) zona donde se permiten rótulos.
     que: "todo", "fondo" (solo ríos y huella construida) o "rotulos" (solo pueblos, picos y montañas).
     proyectar(x, y) -> (px, py): posición de un punto UTM en `img` (para el render 3D inclinado); si no se da, se usa X0, Y1 y m_px.
-    altura(x, y) -> metros o None: altitud del DEM del mapa para rotular los picos (sin ella, los picos van solo con su nombre)."""
+    altura(x, y) -> metros o None: altitud del DEM del mapa para rotular los picos (sin ella, los picos van solo con su nombre).
+    ocupado: lista de cajas (x0, y0, x1, y1) ya ocupadas en `img` por otros rótulos (p. ej. las nacientes); se respeta y se amplía."""
     if not hay_capas(pueblos, picos, montanas, rios, construida): return img
     if que == "fondo": pueblos = picos = montanas = 0
     if que == "rotulos": rios = construida = False
@@ -65,20 +66,27 @@ def dibujar(img, geom, X0, Y1, m_px, u, fnt, carpeta_datos="datos_capas", slug="
         except Exception as e:
             print("  (ríos: no se pudieron dibujar:", repr(e)[:90], ")")
 
-    ocupado = []                                                                    # cajas de rótulos ya puestos, para que no se pisen
+    ocupado = ocupado if ocupado is not None else []                                # cajas de rótulos y marcas ya puestos, para que no se pisen
 
     def libre(b): return all(b[2] < o[0] or b[0] > o[2] or b[3] < o[1] or b[1] > o[3] for o in ocupado)
 
-    def rotulo(x, y, t, fo, fill, lado="der", marca=None, dist=0):
+    def rotulo(x, y, t, fo, fill, lado="der", marca=None, dist=0, r_marca=0):
+        """Pone el rótulo a la derecha, izquierda, arriba o abajo de la marca, donde no pise otro rótulo ni otra marca; si no cabe
+        en ningún lado, no se pone (ni su marca). La caja de la marca (radio r_marca) también queda ocupada."""
         px, py = P(x, y)
-        if not (cx0 < px < cx1 and cy0 < py < cy1): return
-        for lad in ((lado, "izq") if lado == "der" else (lado, "der")):
-            dx = dist if lad == "der" else -dist
-            ancla = "lm" if lad == "der" else "rm"
-            b = dr.textbbox((px + dx, py), t, font=fo, anchor=ancla, stroke_width=max(2, int(fo.size * 0.12)))
+        if not (cx0 < px < cx1 and cy0 < py < cy1): return False
+        bm = (px - r_marca, py - r_marca, px + r_marca, py + r_marca)
+        if r_marca and not libre(bm): return False
+        lados = [lado] + [l for l in ("der", "izq", "arr", "aba") if l != lado]
+        for lad in lados:
+            xy, ancla = {"der": ((px + dist, py), "lm"), "izq": ((px - dist, py), "rm"),
+                         "arr": ((px, py - dist), "md"), "aba": ((px, py + dist), "ma")}[lad]
+            b = dr.textbbox(xy, t, font=fo, anchor=ancla, stroke_width=max(2, int(fo.size * 0.12)))
             b = (b[0] - 4 * u, b[1] - 4 * u, b[2] + 4 * u, b[3] + 4 * u)
-            if libre(b) and b[0] > cx0 and b[2] < cx1:
-                ocupado.append(b); _texto_halo(dr, (px + dx, py), t, fo, fill, (255, 255, 255, 235), ancla); return True
+            if libre(b) and b[0] > cx0 and b[2] < cx1 and b[1] > cy0 and b[3] < cy1:
+                ocupado.append(b)
+                if r_marca: ocupado.append(bm)
+                _texto_halo(dr, xy, t, fo, fill, (255, 255, 255, 235), ancla); return True
         return False
 
     def punto_pueblo(px, py):
@@ -87,6 +95,15 @@ def dibujar(img, geom, X0, Y1, m_px, u, fnt, carpeta_datos="datos_capas", slug="
     def triangulo(px, py):
         r = 19 * u; dr.polygon([(px, py - r), (px - r, py + r * 0.8), (px + r, py + r * 0.8)], fill=TINTA + (255,), outline=(255, 255, 255, 255), width=max(2, int(3 * u)))
 
+    # picos primero: su rótulo (con la altura del DEM) tiene prioridad sobre pueblos y montañas
+    if picos:
+        try:
+            fo = fnt(False, 54 * u)
+            for nom, alt, x, y in cg.cimas(geom, carpeta_datos, picos, altura):
+                px, py = P(x, y)
+                if rotulo(x, y, f"{nom} · {alt:,.0f} m".replace(",", " ") if alt else nom, fo, TINTA + (255,), dist=30 * u, r_marca=21 * u): triangulo(px, py)
+        except Exception as e:
+            print("  (picos: no se pudieron dibujar:", repr(e)[:90], ")")
     if montanas:                                                                    # cordilleras/sierras: nombre en versalitas espaciadas, sin marca
         try:
             fo = fnt(False, 56 * u)
@@ -101,15 +118,7 @@ def dibujar(img, geom, X0, Y1, m_px, u, fnt, carpeta_datos="datos_capas", slug="
             fo = fnt(True, 62 * u)
             for nom, pob, x, y in cg.pueblos(geom, carpeta_datos, pueblos):
                 px, py = P(x, y)
-                if rotulo(x, y, nom.upper(), fo, TINTA + (255,), dist=24 * u): punto_pueblo(px, py)
+                if rotulo(x, y, nom.upper(), fo, TINTA + (255,), dist=24 * u, r_marca=15 * u): punto_pueblo(px, py)
         except Exception as e:
             print("  (pueblos: no se pudieron dibujar:", repr(e)[:90], ")")
-    if picos:
-        try:
-            fo = fnt(False, 54 * u)
-            for nom, alt, x, y in cg.cimas(geom, carpeta_datos, picos, altura):
-                px, py = P(x, y)
-                if rotulo(x, y, f"{nom} · {alt:,.0f} m".replace(",", " ") if alt else nom, fo, TINTA + (255,), dist=30 * u): triangulo(px, py)
-        except Exception as e:
-            print("  (picos: no se pudieron dibujar:", repr(e)[:90], ")")
     return Image.alpha_composite(img.convert("RGBA"), capa)
