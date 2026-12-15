@@ -20,9 +20,12 @@ def _norm(t):
     return re.sub(r"[^a-z0-9]+", " ", unicodedata.normalize("NFKD", str(t).lower()).encode("ascii", "ignore").decode()).strip()
 
 
+REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "datos", "cuencas.gpkg")   # cuencas que trae el repositorio
+
 def obtener(fuente, trabajo="trabajo_hidro", progreso=None):
-    """Ruta local del archivo de cuencas (enlace de Drive compartido o ruta)."""
+    """Ruta local del archivo de cuencas (enlace de Drive compartido o ruta). Sin fuente, las cuencas que trae el repositorio."""
     import red_densa as rd
+    if not str(fuente or "").strip() and os.path.exists(REPO): return REPO
     return rd.obtener(fuente, trabajo, progreso, que="el archivo de cuencas", prefijo="cuencas")
 
 

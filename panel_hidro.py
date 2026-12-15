@@ -69,7 +69,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
     # zona: provincia o cuenca completa
     tb_zona = W.ToggleButtons(options=[("Provincia", "provincia"), ("Cuenca completa", "cuenca")], description="Zona",
                               style={"description_width": "130px", "button_width": "150px"})
-    t_cue = W.Text(value=str(cuencas or "").strip(), description="Cuencas", placeholder="enlace de Drive del .gpkg de cuencas o ruta /content/drive/MyDrive/…",
+    t_cue = W.Text(value=str(cuencas or "").strip(), description="Cuencas", placeholder=("vacío = las cuencas que trae el repositorio; o enlace de Drive / ruta de otro archivo" if os.path.exists(os.path.join(AQUI, "datos", "cuencas.gpkg")) else "enlace de Drive del .gpkg de cuencas o ruta /content/drive/MyDrive/…"),
                    layout=ancho(), style=est, continuous_update=False)
     b_cue = W.Button(description="Cargar cuencas", icon="refresh", layout=W.Layout(width="160px"))
     SIN_CUE = [("— pega arriba el enlace de tus cuencas y se carga la lista —", None)]
@@ -81,6 +81,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                      "río principal y su perfil se hacen con la cuenca completa, aunque pase por varias provincias.</span>")
     caja_cue = W.VBox([W.HBox([t_cue, b_cue]), W.HBox([dd_cue, cb_solo]), cb_cubre, lbl_cue])
     estado_cue = dict(ruta=None)
+    import cuencas as _cu; cu_repo = _cu.REPO
 
     def cargar_cuencas(_=None):
         import cuencas as cu
@@ -96,13 +97,13 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                 estado_cue["ruta"] = None; dd_cue.options = SIN_CUE; dd_cue.description = "Cuenca"
                 print("No se pudieron leer las cuencas:", str(e)[:400])
     b_cue.on_click(cargar_cuencas)
-    t_cue.observe(lambda c: cargar_cuencas() if c["new"].strip() else None, names="value")     # al pegar el enlace (Enter o clic fuera)
+    t_cue.observe(lambda c: cargar_cuencas() if c["new"].strip() or os.path.exists(cu_repo) else None, names="value")     # al pegar el enlace (Enter o clic fuera)
     cb_solo.observe(lambda _: cargar_cuencas() if estado_cue["ruta"] else None, names="value")
 
     def cambia_zona(_):
         es_cue = tb_zona.value == "cuenca"
         caja_cue.layout.display = "" if es_cue else "none"; dd_prov.layout.display = "none" if es_cue else ""
-        if es_cue and not estado_cue["ruta"] and t_cue.value.strip(): cargar_cuencas()
+        if es_cue and not estado_cue["ruta"] and (t_cue.value.strip() or os.path.exists(cu_repo)): cargar_cuencas()
     tb_zona.observe(cambia_zona, names="value")
     tb_tipo = W.ToggleButtons(options=[("3D (Blender)", "3d"), ("2D rápido", "2d")], description="Tipo", style={"description_width": "130px", "button_width": "150px"})
     dd_dem = W.Dropdown(options=list(DEMS.items()), value="terrarium", description="Relieve (DEM)", layout=ancho(), style=est)
@@ -244,7 +245,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                                    montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
                                    red_densa=t_red.value.strip() or None, orden_min=dd_orden.value, perfil=cb_perfil.value, resaltar=cb_resaltar.value,
                                    nombre_rio=t_rio.value.strip() or None, nacientes=(1 if cb_nac.value else 0), estilo=dd_tex.value,
-                                   cuenca=(dd_cue.value if es_cue else None), cuencas=(t_cue.value.strip() if es_cue else None), cubre=cb_cubre.value, hueco=dd_hueco.value)
+                                   cuenca=(dd_cue.value if es_cue else None), cuencas=((t_cue.value.strip() or None) if es_cue else None), cubre=cb_cubre.value, hueco=dd_hueco.value)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -271,7 +272,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                     tb_zona, dd_prov, caja_cue, tb_tipo, dd_dem, dd_cal, caja_agua, caja_rel, caja_3d, dd_fondo, cp_fondo, t_tit, t_nom, t_aut, capas_caja, html_gpu,
                     W.HBox([cb_cpu, cb_desc]), b_gen, barra, etq, out, W.HBox([hist, b_redesc])])
     cambia_zona(None); display(panel)
-    if t_cue.value.strip(): cargar_cuencas()                                  # lista de cuencas lista al abrir el panel
+    if t_cue.value.strip() or os.path.exists(cu_repo): cargar_cuencas()      # lista de cuencas lista al abrir el panel, como la de provincias
     return dict(provincia=dd_prov, zona=tb_zona, cuencas=t_cue, cargar_cuencas=cargar_cuencas, cuenca=dd_cue, solo_rios=cb_solo, cubre=cb_cubre, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
                 agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, tramos_rotos=dd_hueco, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
                           perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac),
