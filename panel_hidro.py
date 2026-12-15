@@ -49,7 +49,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="densa
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
                 carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos",
                 cuenca=None, cuencas=None, cubre=True, hueco=75.0):
-    """Genera UN mapa y devuelve [imagen, GeoTIFF del DEM, GeoPackage de ríos y lagos]. tipo: "3d" (Blender) o "2d" (rápido).
+    """Genera UN mapa y devuelve [imagen PNG] (solo la imagen: sin GeoTIFF, GeoPackage ni perfil aparte). tipo: "3d" (Blender) o "2d" (rápido).
     gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_hidro as mh
     if gpu is None: gpu = bool(nombre_gpu())
@@ -59,7 +59,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="densa
                       ancho=ancho or 1800, muestras=muestras or 16, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
                       carpeta=carpeta, trabajo=trabajo, progreso=progreso, mostrar=False, pueblos=pueblos, picos=picos, montanas=montanas,
                       carpeta_datos=carpeta_datos, red_densa=red_densa, orden_min=orden_min, perfil=perfil, resaltar=resaltar,
-                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas, cubre=cubre, hueco=hueco)
+                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas, cubre=cubre, hueco=hueco, exportar=False)
 
 
 def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
@@ -219,7 +219,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
         except ImportError: print("(fuera de Colab: los archivos quedan en", os.path.abspath(carpeta), ")")
 
     def refrescar_hist():
-        hist.options = sorted(f for f in os.listdir(carpeta) if f.endswith(".jpg") and not f.startswith("_")) if os.path.isdir(carpeta) else []
+        hist.options = sorted(f for f in os.listdir(carpeta) if f.endswith(".png") and not f.startswith("_")) if os.path.isdir(carpeta) else []
 
     def generar(_):
         b_gen.disabled = True; barra.bar_style = "info"; prog(0.0, "Iniciando…")
@@ -258,7 +258,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
                 print(f"Listo en {(time.time() - t0) / 60:.1f} min: {', '.join(os.path.basename(a) for a in arch)}")
                 refrescar_hist(); barra.bar_style = "success"; prog(1.0, f"Listo en {(time.time() - t0) / 60:.1f} min")
-                if cb_desc.value: descargar(arch)
+                if cb_desc.value: descargar(arch[:1])                                  # solo la imagen PNG
             except BaseException as e:
                 if isinstance(e, KeyboardInterrupt): raise
                 barra.bar_style = "danger"; etq.value = "<span style='font:12px sans-serif;color:#b00'>Falló (ver detalle abajo)</span>"
@@ -270,8 +270,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
     def redescargar(_):
         with out:
             if hist.value:
-                base = os.path.splitext(os.path.join(carpeta, hist.value))[0]
-                descargar([os.path.join(carpeta, hist.value), base + "_dem.tif", base + "_agua.gpkg", base + "_perfil.png", base + "_perfil.csv"])
+                descargar([os.path.join(carpeta, hist.value)])
     b_redesc.on_click(redescargar); refrescar_hist()
     panel = W.VBox([W.HTML("<h3>Mapas hidrológicos por provincia o por cuenca</h3><div style='font:12px sans-serif;color:#555'>Elige la provincia (o una cuenca completa de tu archivo), el tipo de mapa, "
                            "los ríos y lagos y las capas que quieras, y pulsa <b>Generar mapa</b>. Cada mapa trae también el DEM recortado en GeoTIFF y "

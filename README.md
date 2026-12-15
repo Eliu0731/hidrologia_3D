@@ -36,7 +36,9 @@ Hay dos tipos de mapa:
 - **Cuencas completas** (`cuencas.py`): en vez de una provincia, el mapa puede ser de una **cuenca hidrográfica completa**. El repositorio trae las 60 cuencas de la República Dominicana (`datos/cuencas.gpkg`), así que la lista sale desplegada con sus nombres al abrir el panel, como la de provincias; también puedes usar otro archivo de cuencas (GeoPackage, shapefile o GeoJSON, en cualquier sistema de coordenadas; enlace de Drive o ruta). El río principal, su naciente y su perfil se calculan dentro de la cuenca aunque pase por varias provincias, y el título dice «Cuenca del río …», con líneas pequeñas debajo con el **área de la cuenca** y qué provincia o provincias cubre y qué parte de la cuenca cae en cada una (por ejemplo «Provincias: Espaillat (43 %) · Puerto Plata (32 %) · …»). Si la cuenca se llama como un río, ese es el nombre del río principal. La lista va de la más pequeña a la más grande; «Solo cuencas con nombre de río» deja fuera islas, lagunas y cuencas costeras.
 - **Capas opcionales**: pueblos, picos y montañas de GeoNames (`capas_geo.py`, el mismo módulo de zonasdevida). Se descargan una vez por provincia en `datos_capas/`. Si una capa no se puede descargar, el mapa sale sin ella. De GeoNames salen solo los nombres y las posiciones: **todas las alturas del mapa salen del DEM**. La de cada pico es lo más alto del DEM **AWS Terrarium** a menos de 300 m del punto de GeoNames (la cumbre), aunque el relieve se haga con otro DEM (`mapa_hidro.PICOS_DEM`), y con ella se eligen los picos más altos; la naciente y el perfil longitudinal también se leen del DEM.
 
-Junto a cada mapa se escriben dos archivos:
+El **panel descarga solo la imagen del mapa en PNG** (`hidro_<nombre>_2d.png` o `_3d.png`), sin ningún otro archivo; el perfil va dentro de la imagen.
+
+Desde Python (`mh.generar`, con `exportar=True`, el valor por defecto) se escriben además junto al mapa:
 - el **DEM recortado** en **GeoTIFF** (`_dem.tif`, EPSG:32619);
 - los **ríos y lagos** del mapa en **GeoPackage** (`_agua.gpkg`: capa `rios` con `strahler` y `longitud_km` en la red densa, o `caudal_m3s` y `cuenca_km2`; capa `lagos` con `area_km2`; capa `rio_principal`; capa `nacientes` con `nombre`, `altura_m`, `nace_aqui` y `km_dentro`);
 - el **perfil longitudinal** del río principal como imagen (`_perfil.png`) y tabla (`_perfil.csv`: distancia, altura del DEM y altura corregida).
@@ -62,7 +64,7 @@ El 3D usa **siempre la GPU** cuando la sesión la tiene, y por eso el cuaderno s
 ```python
 import mapa_hidro as mh
 red = "https://drive.google.com/file/d/…/view"                    # tu red densa (siempre la fuente por defecto)
-mh.generar("Peravia", tipo="2d", red_densa=red, leyenda=True)     # devuelve [imagen, _dem.tif, _agua.gpkg, _perfil.png, _perfil.csv]
+mh.generar("Peravia", tipo="2d", red_densa=red, leyenda=True)     # devuelve [imagen .png, _dem.tif, _agua.gpkg, _perfil.png, _perfil.csv]
 mh.generar("Peravia", red_densa=red, orden_min=2, leyenda=True, pueblos=6, picos=4)
 import cuencas as cu
 ruta = cu.obtener("https://drive.google.com/file/d/…/view")      # archivo de cuencas

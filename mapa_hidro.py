@@ -713,7 +713,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
             X0, Y1 = D["R"]["X0"], D["R"]["Y1"]
             encima = dibujar_nacientes(encima if encima is not None else Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D,
                                        lambda x, y: ((x - X0) / m_px, (Y1 - y) / m_px), max(mapa.size) / 4000.0, fnt)
-        sal = os.path.join(carpeta, f"hidro_{D['nombre']}_2d.jpg")
+        sal = os.path.join(carpeta, f"hidro_{D['nombre']}_2d.png")
     else:
         P(0.45, "Preparando la textura y renderizando con Blender (GPU)…" if gpu else "Preparando la textura y renderizando con Blender…")
         lt = max(lado, 2 * ancho)
@@ -728,7 +728,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
         if D.get("nacientes"):
             encima = dibujar_nacientes(encima if encima is not None else Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D, proyectar,
                                        max(mapa.size) / 4000.0, fnt)
-        sal = os.path.join(carpeta, f"hidro_{D['nombre']}_3d.jpg")
+        sal = os.path.join(carpeta, f"hidro_{D['nombre']}_3d.png")
     P(0.90, "Componiendo título y créditos…")
     if not os.path.exists(os.path.join(carpeta_datos, "DO.txt")): extras = []       # GeoNames no se pudo bajar: no se acredita
     t, n, pie = _textos(D, titulo, nombre, autor, extras)
@@ -742,7 +742,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
         S = max(mapa.size) / 4000.0
         pimg = dibujar_perfil(D, int(2300 * S), int(950 * S), fondo)
     img = componer(mapa, t, n, pie, fondo, encima, ley, pimg, sub=(D.get("cubre") if cubre else None))
-    img.save(sal, quality=93); print("listo:", sal, img.size)
+    img.save(sal, optimize=True); print("listo:", sal, img.size)
     arch = [sal]
     if exportar:
         P(0.95, "Guardando el GeoTIFF del DEM y los ríos y lagos en GeoPackage…")
