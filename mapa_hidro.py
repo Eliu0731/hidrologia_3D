@@ -43,9 +43,13 @@ PALETAS = {
     "verde": [(0.00, (70, 112, 66)), (0.30, (118, 150, 90)), (0.60, (168, 176, 120)), (0.85, (200, 192, 160)), (1.00, (242, 240, 232))],
     "arena": [(0.00, (196, 184, 150)), (0.35, (190, 160, 112)), (0.65, (164, 124, 88)), (0.85, (170, 158, 146)), (1.00, (240, 238, 234))],
     "gris": [(0.00, (200, 200, 196)), (0.50, (168, 166, 160)), (1.00, (238, 238, 236))],
+    # como el «Hydrologic map» de Rumania de Milos: verde agua pálido en lo bajo, amarillo ocre en las colinas y marrón anaranjado en las cumbres
+    "rumania": [(0.00, (208, 234, 208)), (0.10, (192, 224, 190)), (0.22, (196, 218, 168)), (0.36, (222, 214, 148)), (0.50, (230, 192, 112)),
+                (0.66, (214, 156, 80)), (0.82, (180, 116, 58)), (1.00, (138, 86, 46))],
 }
 NOMBRES_PALETA = {"milos": "Milos (verde → ocre → marrón → gris)", "verde": "Verde (más vegetación)", "arena": "Arena (tonos secos)",
-                  "gris": "Gris (que resalten los ríos)"}
+                  "gris": "Gris (que resalten los ríos)",
+                  "rumania": "Rumania (verde agua → amarillo ocre → marrón anaranjado)"}
 
 
 def fuente(peso, px):
