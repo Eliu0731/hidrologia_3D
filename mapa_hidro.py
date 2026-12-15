@@ -437,13 +437,28 @@ def componer(mapa, titulo, nombre, pie, fondo=None, encima=None, leyenda=None, p
     return img
 
 
-def altura_dem(D, radio=300.0):
-    """altura(x, y) -> metros (o None): lo más alto del DEM del mapa a menos de `radio` m del punto UTM (la cumbre junto al pico de
-    GeoNames, cuya posición puede estar corrida); así la altitud de los picos sale del DEM y no de GeoNames."""
-    z, R = D["z"], D["R"]
+PICOS_DEM = "terrarium"                                                   # DEM de las alturas de los picos, sea cual sea el del relieve
+
+
+def altura_dem(D, trabajo="trabajo_hidro", radio=300.0, fuente=PICOS_DEM):
+    """altura(x, y) -> metros (o None): lo más alto del DEM `fuente` (AWS Terrarium por defecto, aunque el relieve use otro DEM) a menos de
+    `radio` m del punto UTM (la cumbre junto al pico de GeoNames, cuya posición puede estar corrida); así la altitud de los picos sale
+    siempre del mismo DEM y no de GeoNames. Ese DEM se lee en la rejilla del mapa solo si hace falta (la primera vez que se pide un pico)."""
+    R = D["R"]; c = {}
     r = max(1, int(round(radio / R["RES"])))
     yy, xx = np.mgrid[-r:r + 1, -r:r + 1]; disco = (xx * xx + yy * yy) <= r * r
+
+    def rejilla_z():
+        if "z" not in c:
+            if D.get("dem") == fuente: c["z"] = D["z"]
+            else:
+                try: c["z"] = np.asarray(rl.dem(R, fuente, trabajo, D["nombre"]), np.float32)
+                except Exception as e:
+                    print(f"  (alturas de picos: no se pudo leer {rl.nombre_dem(fuente)}: {repr(e)[:80]}; se usa el DEM del relieve)"); c["z"] = D["z"]
+        return c["z"]
+
     def altura(x, y):
+        z = rejilla_z()
         cx = int((x - R["X0"]) / R["RES"]); cy = int((R["Y1"] - y) / R["RES"])
         if not (0 <= cx < z.shape[1] and 0 <= cy < z.shape[0]): return None
         y0, x0 = cy - r, cx - r
@@ -692,7 +707,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
         if hay:
             P(0.80, "Dibujando pueblos, picos y montañas…")
             encima = cc.dibujar(Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D["geom"], D["R"]["X0"], D["R"]["Y1"], m_px, max(mapa.size) / 4000.0, fnt,
-                                carpeta_datos, D["nombre"], pueblos, picos, montanas, False, False, altura=altura_dem(D))
+                                carpeta_datos, D["nombre"], pueblos, picos, montanas, False, False, altura=altura_dem(D, trabajo))
         u_ley = max(mapa.size) / 4000.0
         if D.get("nacientes"):
             X0, Y1 = D["R"]["X0"], D["R"]["Y1"]
@@ -708,7 +723,7 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
         if hay:
             P(0.85, "Dibujando pueblos, picos y montañas sobre el render…")
             encima = cc.dibujar(Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D["geom"], 0, 0, m_px, max(mapa.size) / 4000.0, fnt, carpeta_datos,
-                                D["nombre"], pueblos, picos, montanas, False, False, que="rotulos", proyectar=proyectar, altura=altura_dem(D))
+                                D["nombre"], pueblos, picos, montanas, False, False, que="rotulos", proyectar=proyectar, altura=altura_dem(D, trabajo))
         u_ley = D["R"]["RES"] * max(D["R"]["W"], D["R"]["H"]) / (4000.0 * m_px)          # grosor de los ríos en px del render
         if D.get("nacientes"):
             encima = dibujar_nacientes(encima if encima is not None else Image.new("RGBA", mapa.size, (0, 0, 0, 0)), D, proyectar,
