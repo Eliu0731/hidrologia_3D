@@ -55,6 +55,21 @@ NOMBRES_PALETA = {"milos": "Milos (verde → ocre → marrón → gris)", "verde
                   "rumania": "Rumania (verde agua → amarillo ocre → marrón anaranjado)",
                   "iberia": "Iberia (verde amarillento → marrón tostado)"}
 
+# altura oficial de la naciente de algunos ríos (m): se rotula esta en vez de la del DEM cuando el río nace dentro del mapa.
+# Todas las demás alturas del mapa (picos, perfil) salen del DEM.
+NACIENTES_FIJAS = {"Río Ozama": 462.98}
+
+
+def _clave(t):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", str(t or "")) if unicodedata.category(c) != "Mn").lower().replace("rio ", "").strip()
+
+
+def fmt_alt(v, decimales=False):
+    """«1 234 m»; con decimales (altura fija escrita a mano) se dejan como se escribieron: «462.98 m»."""
+    if decimales and abs(v - round(v)) > 1e-9: return f"{v:,.2f}".rstrip("0").rstrip(".").replace(",", " ") + " m"
+    return f"{v:,.0f} m".replace(",", " ")
+
 
 def fuente(peso, px):
     try: return ImageFont.truetype(os.path.join(AQUI, "fuentes", FUENTES.get(peso, FUENTES["Regular"])), max(8, int(px)))
@@ -131,7 +146,7 @@ def informar_dispositivo(salida_blender, pedida_gpu=False):
 
 # ---------------------------------------------------------------- datos
 def preparar(provincia, dem="terrarium", res=None, rios="densa", lagos="hydrolakes", min_cuenca=None, trabajo="trabajo_hidro", progreso=None,
-             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None, nacientes=1, cuenca=None, cuencas=None, hueco=75.0):
+             red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None, nacientes=1, cuenca=None, cuencas=None, hueco=75.0, altura_naciente=None):
     """Límite IGN + rejilla + DEM + ríos + lagos de la provincia (+ el río principal y su perfil). Devuelve un dict con todo lo que usan los mapas.
     rios="densa": la red densa propia de `red_densa` (enlace de Drive o ruta), con el grosor según el orden de Strahler (desde `orden_min`).
     cuenca: número de la cuenca (ver cuencas.lista) del archivo `cuencas` (enlace de Drive o ruta): el mapa es de la cuenca completa
@@ -210,6 +225,16 @@ def preparar(provincia, dem="terrarium", res=None, rios="densa", lagos="hydrolak
         km, zz, zc = D["perfil"]
         if D["nacientes"] and D["nacientes"][0]["principal"]: D["nacientes"][0]["altura"] = float(zc[0])
         print(f"río principal{' (' + nrp + ')' if nrp else ''}: {km[-1]:.1f} km dentro de la {ambito}, de {zc[0]:.0f} a {zc[-1]:.0f} m")
+    # altura fija de la naciente del río principal: la escrita en el panel o, si el río nace en el mapa, la de NACIENTES_FIJAS
+    fija = altura_naciente
+    if fija is None and nrp and D["nace_principal"]:
+        fija = next((v for k, v in NACIENTES_FIJAS.items() if _clave(k) == _clave(nrp)), None)
+    if fija is not None:
+        D["altura_naciente"] = float(fija)
+        if D["nacientes"] and D["nacientes"][0]["principal"]:
+            D["nacientes"][0]["altura"] = float(fija); D["nacientes"][0]["fija"] = True
+        print(f"  naciente del río principal fijada en {fmt_alt(float(fija), True)} (el DEM da {D['perfil'][2][0]:.0f} m)" if D.get("perfil") else
+              f"  naciente del río principal fijada en {fmt_alt(float(fija), True)}")
     return D
 
 
@@ -493,7 +518,7 @@ def dibujar_nacientes(img, D, P, u, fnt, ocupado=None):
     for n in D["nacientes"]:
         px, py = P(n["x"], n["y"])
         if not (0 <= px < img.width and 0 <= py < img.height): continue
-        alt = f"{n['altura']:,.0f} m".replace(",", " ")
+        alt = fmt_alt(n["altura"], n.get("fija", False))
         t = f"{'nace' if n['nace'] else 'entra'} a {alt}"
         if n["nombre"]: t = f"{n['nombre']} · {t}"
         elif n["principal"]: t = f"Río principal · {t}"
@@ -537,11 +562,13 @@ def dibujar_perfil(D, ancho_px, alto_px, fondo=None, transparente=True):
     ax.plot(km, z, color=sua, lw=0.8 * S, alpha=0.7)
     ax.plot(km, zc, color=azul, lw=2.6 * S)
     nace = D.get("nace_principal", True)
-    ax.scatter([0], [zc[0]], s=(13 * S) ** 2, color=azul, edgecolor="white", linewidth=2 * S, zorder=5, clip_on=False)
+    z0 = float(D["altura_naciente"]) if D.get("altura_naciente") is not None else float(zc[0])     # la naciente: fija o del DEM
+    t0 = fmt_alt(z0, D.get("altura_naciente") is not None)
+    ax.scatter([0], [z0], s=(13 * S) ** 2, color=azul, edgecolor="white", linewidth=2 * S, zorder=5, clip_on=False)
     amb = D.get("ambito", "provincia")
-    ax.annotate(f"{'naciente' if nace else 'entra a la ' + amb}: {zc[0]:,.0f} m".replace(",", " "), (0, zc[0]),
+    ax.annotate(f"{'naciente' if nace else 'entra a la ' + amb}: {t0}", (0, z0),
                 xytext=(16 * S, 2 * S), textcoords="offset points", fontproperties=fb, fontsize=19 * S, color=azul, va="center")
-    ax.set_xlim(0, float(km[-1])); ax.set_ylim(base, float(max(z.max(), zc.max())) * 1.06 + 1)
+    ax.set_xlim(0, float(km[-1])); ax.set_ylim(base, float(max(z.max(), zc.max(), z0)) * 1.06 + 1)
     for lado in ("top", "right"): ax.spines[lado].set_visible(False)
     for lado in ("left", "bottom"): ax.spines[lado].set_color(sua); ax.spines[lado].set_linewidth(0.9 * S)
     ax.tick_params(colors=sua, width=0.9 * S, length=4 * S, labelsize=19 * S)
@@ -550,9 +577,9 @@ def dibujar_perfil(D, ancho_px, alto_px, fondo=None, transparente=True):
     ax.set_ylabel("Altura (m)", fontproperties=fr, fontsize=21 * S, color=tin)
     ax.grid(axis="y", color=sua, alpha=0.25, lw=0.6 * S)
     nom = D.get("nombre_principal")
-    pend = (zc[0] - zc[-1]) / max(1e-6, km[-1] * 1000) * 100
+    pend = (z0 - zc[-1]) / max(1e-6, km[-1] * 1000) * 100
     fig.text(0.10, 0.95, "Perfil longitudinal " + nr.titulo(nom), fontproperties=fb, fontsize=30 * S, color=tin, va="top")
-    fig.text(0.10, 0.86, f"{km[-1]:.1f} km {'dentro de la provincia' if amb == 'provincia' else 'en la cuenca'} · {'nace' if nace else 'entra'} a {zc[0]:,.0f} m y sale a {zc[-1]:,.0f} m · pendiente media {pend:.1f} %".replace(",", " "),
+    fig.text(0.10, 0.86, f"{km[-1]:.1f} km {'dentro de la provincia' if amb == 'provincia' else 'en la cuenca'} · {'nace' if nace else 'entra'} a {t0} y sale a {zc[-1]:,.0f} m · pendiente media {pend:.1f} %".replace(",", " "),
              fontproperties=fr, fontsize=20 * S, color=sua, va="top")
     buf = io.BytesIO()
     if transparente: fig.savefig(buf, format="png", dpi=dpi, transparent=True)
@@ -698,7 +725,8 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
             azimut=315, exag=1.0, grosor=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False, lado=4000, ancho=1800,
             muestras=16, gpu=False, blender=None, factor=1.0, phi=70, luz="sol", carpeta="salidas_hidro", trabajo="trabajo_hidro", exportar=True,
             progreso=None, mostrar=True, pueblos=0, picos=0, montanas=0, carpeta_datos="datos_capas", red_densa=None, orden_min=1,
-            perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos", cuenca=None, cuencas=None, cubre=True, hueco=75.0):
+            perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos", cuenca=None, cuencas=None, cubre=True, hueco=75.0,
+            altura_naciente=None):
     """Genera el mapa hidrológico de la provincia (o de la cuenca completa `cuenca` del archivo `cuencas`, ver cuencas.lista) y devuelve [imagen, GeoTIFF del DEM recortado, GeoPackage de ríos y lagos].
     tipo: "2d" (rápido, sin Blender) o "3d" (Blender/Cycles). dem: "terrarium" (AWS, como Milos), "cop30", "gem15" o GeoTIFF propios.
     rios: "hydrorivers" (HydroSHEDS; si no responde, se usa "dem"), "dem" (red derivada del relieve) o None. lagos: "hydrolakes", "osm" o None.
@@ -709,15 +737,17 @@ def generar(provincia, tipo="2d", dem="terrarium", res=None, rios="densa", lagos
     rios="densa": red densa propia (red_densa = enlace de Drive o ruta), grosor según el orden de Strahler, solo desde orden_min.
     hueco: con la red densa, completa los tramos rotos (huecos de hasta esos metros) uniéndolos al río al que llegan; 0 no los toca.
     cubre: con una cuenca, escribe en pequeño bajo el título su área y qué provincias cubre (y qué parte de la cuenca cae en cada una).
-    perfil: añade bajo el mapa el perfil longitudinal del río principal (y lo guarda aparte en PNG y CSV); resaltar: lo pinta en azul claro."""
+    perfil: añade bajo el mapa el perfil longitudinal del río principal (y lo guarda aparte en PNG y CSV); resaltar: lo pinta en azul claro.
+    altura_naciente: metros que se rotulan en la naciente del río principal (None: la del DEM, o la de NACIENTES_FIJAS, p. ej. el Ozama 462.98 m)."""
     P = progreso or (lambda f, t="": None)
     autor = autor or rl.AUTOR
     os.makedirs(carpeta, exist_ok=True)
     D = preparar(provincia, dem, res, rios, lagos, min_cuenca, trabajo, P, red_densa, orden_min, principal=bool(perfil or resaltar or nacientes),
-                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio, nacientes=nacientes, cuenca=cuenca, cuencas=cuencas, hueco=hueco)
+                 carpeta_datos=carpeta_datos, nombre_rio=nombre_rio, nacientes=nacientes, cuenca=cuenca, cuencas=cuencas, hueco=hueco,
+                 altura_naciente=altura_naciente)
     hay = bool(pueblos or picos or montanas)
     fnt = lambda negrita, px: fuente("Medium" if negrita else "Regular", px)
-    extras = ["poblados y cimas: GeoNames"] if hay else []
+    extras = ["nombres de poblados y cimas: GeoNames (alturas: DEM)"] if hay else []
     if tipo == "2d":
         P(0.45, "Sombreando el relieve y dibujando ríos y lagos…")
         mapa, m_px = textura(D, lado, paleta, escala, azimut, exag, 1.0, grosor, resaltar=resaltar, estilo=estilo)
@@ -795,6 +825,7 @@ if __name__ == "__main__":
     ap.add_argument("--textura", default="milos", choices=list(TEXTURAS), help="textura del relieve")
     ap.add_argument("--nacientes", type=int, default=1, help="cuántos ríos principales llevan su naciente y altura (0: ninguno)")
     ap.add_argument("--nombre-rio", help="nombre del río principal para el título del perfil (vacío: automático)")
+    ap.add_argument("--altura-naciente", type=float, help="metros que se rotulan en la naciente del río principal (vacío: del DEM)")
     ap.add_argument("--hueco", type=float, default=75.0, help="red densa: completa huecos de hasta estos metros (0: no)")
     ap.add_argument("--cuencas", help="archivo de cuencas (enlace de Drive o ruta); con --cuenca, el mapa es de esa cuenca completa")
     ap.add_argument("--cuenca", help="número de la cuenca (fila del archivo) o «menor» para la más pequeña con nombre de río")
@@ -805,4 +836,5 @@ if __name__ == "__main__":
             paleta=a.paleta, escala=a.escala, azimut=a.azimut, exag=a.exag, grosor=a.grosor, fondo=a.fondo, leyenda=a.leyenda, lado=a.lado,
             ancho=a.ancho, muestras=a.muestras, gpu=a.gpu, blender=a.blender, factor=a.factor, phi=a.phi, luz=a.luz, mostrar=False,
             pueblos=a.pueblos, picos=a.picos, montanas=a.montanas, red_densa=a.red_densa, orden_min=a.orden_min, perfil=not a.sin_perfil,
-            nombre_rio=a.nombre_rio, nacientes=a.nacientes, estilo=a.textura, cuenca=a.cuenca, cuencas=a.cuencas, hueco=a.hueco)
+            nombre_rio=a.nombre_rio, nacientes=a.nacientes, estilo=a.textura, cuenca=a.cuenca, cuencas=a.cuencas, hueco=a.hueco,
+            altura_naciente=a.altura_naciente)

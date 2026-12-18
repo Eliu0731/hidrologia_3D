@@ -48,7 +48,7 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="densa
                 paleta="milos", escala="pais", azimut=315, exag=1.0, titulo=None, nombre=None, autor=None, fondo=None, leyenda=False,
                 progreso=None, blender=None, gpu=None, carpeta="salidas_hidro", trabajo="trabajo_hidro", pueblos=0, picos=0, montanas=0,
                 carpeta_datos="datos_capas", factor=1.0, phi=70, luz="sol", red_densa=None, orden_min=1, perfil=True, resaltar=True, nombre_rio=None, nacientes=1, estilo="milos",
-                cuenca=None, cuencas=None, cubre=True, hueco=75.0):
+                cuenca=None, cuencas=None, cubre=True, hueco=75.0, altura_naciente=None):
     """Genera UN mapa y devuelve [imagen PNG] (solo la imagen: sin GeoTIFF, GeoPackage ni perfil aparte). tipo: "3d" (Blender) o "2d" (rápido).
     gpu=None: Blender usa la GPU si la sesión la tiene."""
     import mapa_hidro as mh
@@ -59,7 +59,8 @@ def generar_una(provincia, tipo="3d", dem="terrarium", calidad=None, rios="densa
                       ancho=ancho or 1800, muestras=muestras or 16, gpu=gpu, blender=blender, factor=factor, phi=phi, luz=luz,
                       carpeta=carpeta, trabajo=trabajo, progreso=progreso, mostrar=False, pueblos=pueblos, picos=picos, montanas=montanas,
                       carpeta_datos=carpeta_datos, red_densa=red_densa, orden_min=orden_min, perfil=perfil, resaltar=resaltar,
-                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas, cubre=cubre, hueco=hueco, exportar=False)
+                      nombre_rio=nombre_rio, nacientes=nacientes, estilo=estilo, cuenca=cuenca, cuencas=cuencas, cubre=cubre, hueco=hueco, exportar=False,
+                      altura_naciente=altura_naciente)
 
 
 def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
@@ -150,10 +151,14 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
     dd_prov.observe(lambda _: setattr(t_rio, "value", ""), names="value")
     dd_cue.observe(lambda _: setattr(t_rio, "value", ""), names="value")
     cb_nac = W.Checkbox(value=True, description="Naciente del río principal y su altura", indent=False)      # el nombre escrito es de una sola provincia
+    t_nac = W.Text(value="", description="Altura naciente", placeholder="vacío = del DEM (el Ozama va fijo en 462.98 m); p. ej. 462.98",
+                   layout=ancho(), style=est)
+    dd_prov.observe(lambda _: setattr(t_nac, "value", ""), names="value")
+    dd_cue.observe(lambda _: setattr(t_nac, "value", ""), names="value")
     lbl_agua = W.HTML("<span style='font:11px sans-serif;color:#777'>Con la red densa, el grosor sigue el orden de Strahler; con HydroRIVERS, el caudal "
                       "medio; con la red del relieve, un caudal estimado por su cuenca. HydroSHEDS (≈1 GB) se descarga una sola vez por sesión. El río "
                       "principal es el de recorrido más largo dentro de la provincia (o de la cuenca); su perfil sale bajo el mapa y aparte en PNG y CSV.</span>")
-    caja_agua = W.VBox([titulo_caja("Agua"), dd_rios, caja_red, dd_dens, sl_gro, dd_lagos, W.HBox([cb_perfil, cb_resaltar]), t_rio, cb_nac, cb_ley, lbl_agua])
+    caja_agua = W.VBox([titulo_caja("Agua"), dd_rios, caja_red, dd_dens, sl_gro, dd_lagos, W.HBox([cb_perfil, cb_resaltar]), t_rio, cb_nac, t_nac, cb_ley, lbl_agua])
     # relieve
     dd_tex = W.Dropdown(options=[(v, k) for k, v in mh.TEXTURAS.items()], value="milos", description="Textura", layout=ancho(), style=est)
     dd_pal = W.Dropdown(options=[(v, k) for k, v in mh.NOMBRES_PALETA.items()], value="milos", description="Paleta", layout=ancho(), style=est)
@@ -233,6 +238,12 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                 barra.bar_style = "warning"; etq.value = ("<span style='font:12px sans-serif;color:#b00'><b>Falta tu red densa.</b> Pega su enlace de Drive o su ruta, "
                                                           "o elige HydroSHEDS en «Ríos».</span>")
                 print("Pega el enlace de Drive de tu red densa (o su ruta) en «Red densa», o elige HydroSHEDS en «Ríos»."); b_gen.disabled = False; return
+            alt_nac = None
+            if t_nac.value.strip():                                             # «462.98» o «462,98»
+                try: alt_nac = float(t_nac.value.strip().lower().replace("m", "").replace("t", "").replace(" ", "").replace(",", "."))
+                except ValueError:
+                    barra.bar_style = "warning"; etq.value = "<span style='font:12px sans-serif;color:#b00'><b>Altura naciente no válida.</b> Escribe solo el número, p. ej. 462.98.</span>"
+                    print("Escribe la altura de la naciente como número, p. ej. 462.98, o déjala vacía para usar la del DEM."); b_gen.disabled = False; return
             if tipo == "3d" and not estado["gpu"] and not cb_cpu.value:          # se detiene antes de instalar Blender
                 barra.bar_style = "warning"; barra.value = 0
                 etq.value = "<span style='font:12px sans-serif;color:#b00'><b>Detenido: no hay GPU.</b> Cambia a GPU T4, marca «Permitir CPU» o usa «2D rápido».</span>"
@@ -252,7 +263,8 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
                                    montanas=(3 if cb_mont.value else 0), factor=sl_fac.value, phi=sl_phi.value, luz=dd_luz.value,
                                    red_densa=t_red.value.strip() or None, orden_min=dd_orden.value, perfil=cb_perfil.value, resaltar=cb_resaltar.value,
                                    nombre_rio=t_rio.value.strip() or None, nacientes=(1 if cb_nac.value else 0), estilo=dd_tex.value,
-                                   cuenca=(dd_cue.value if es_cue else None), cuencas=((t_cue.value.strip() or None) if es_cue else None), cubre=cb_cubre.value, hueco=dd_hueco.value)
+                                   cuenca=(dd_cue.value if es_cue else None), cuencas=((t_cue.value.strip() or None) if es_cue else None), cubre=cb_cubre.value, hueco=dd_hueco.value,
+                                   altura_naciente=alt_nac)
                 from PIL import Image
                 Image.MAX_IMAGE_PIXELS = None
                 im = Image.open(arch[0]); im.thumbnail((1300, 1300)); vp = os.path.join(carpeta, "_vista.jpg"); im.convert("RGB").save(vp, quality=90); display(IPImage(vp))
@@ -281,7 +293,7 @@ def mostrar(carpeta="salidas_hidro", cuencas="", red_densa=""):
     if t_cue.value.strip() or os.path.exists(cu_repo): cargar_cuencas()      # lista de cuencas lista al abrir el panel, como la de provincias
     return dict(provincia=dd_prov, zona=tb_zona, cuencas=t_cue, cargar_cuencas=cargar_cuencas, cuenca=dd_cue, solo_rios=cb_solo, cubre=cb_cubre, tipo=tb_tipo, generar=generar, panel=panel, calidad=dd_cal, dem=dd_dem,
                 agua=dict(rios=dd_rios, red_densa=t_red, orden_min=dd_orden, tramos_rotos=dd_hueco, densidad=dd_dens, grosor=sl_gro, lagos=dd_lagos, leyenda=cb_ley,
-                          perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac),
+                          perfil=cb_perfil, resaltar=cb_resaltar, nombre_rio=t_rio, nacientes=cb_nac, altura_naciente=t_nac),
                 relieve=dict(textura=dd_tex, paleta=dd_pal, escala=dd_esc, sombreado=sl_exag, azimut=sl_az),
                 estilo=dict(exageracion=sl_fac, camara=sl_phi, luz=dd_luz, fondo=dd_fondo, color_propio=cp_fondo),
                 textos=dict(titulo=t_tit, nombre=t_nom, autor=t_aut),
