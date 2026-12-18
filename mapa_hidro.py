@@ -145,6 +145,34 @@ def informar_dispositivo(salida_blender, pedida_gpu=False):
 
 
 # ---------------------------------------------------------------- datos
+def _rellenar_saltos(linea, z, R, minimo=300.0):
+    """Donde la red se corta (un embalse, un hueco) el río principal salta en línea recta; aquí ese salto se cambia por el camino
+    más bajo sobre el DEM entre los dos extremos (por el vaso del embalse o el fondo del valle), para el mapa y el perfil."""
+    linea = np.asarray(linea, float)
+    if len(linea) < 2: return linea
+    d = np.hypot(*np.diff(linea, axis=0).T); saltos = np.flatnonzero(d > minimo)
+    if not len(saltos): return linea
+    try: from skimage.graph import MCP_Geometric
+    except Exception: return linea
+    res, X0, Y1 = R["RES"], R["X0"], R["Y1"]; H, W = z.shape; partes, ini = [], 0
+    for i in saltos:
+        a, b = linea[i], linea[i + 1]; m = max(1500.0, 0.6 * d[i])
+        c0 = int(max(0, (min(a[0], b[0]) - m - X0) / res)); c1 = int(min(W, (max(a[0], b[0]) + m - X0) / res) + 1)
+        f0 = int(max(0, (Y1 - max(a[1], b[1]) - m) / res)); f1 = int(min(H, (Y1 - min(a[1], b[1]) + m) / res) + 1)
+        pa = (int((Y1 - a[1]) / res) - f0, int((a[0] - X0) / res) - c0); pb = (int((Y1 - b[1]) / res) - f0, int((b[0] - X0) / res) - c0)
+        sub = z[f0:f1, c0:c1]
+        if sub.size == 0 or not all(0 <= p[0] < sub.shape[0] and 0 <= p[1] < sub.shape[1] for p in (pa, pb)): continue
+        tope = np.nanmax([sub[pa], sub[pb]])
+        coste = 1.0 + (np.clip(np.nan_to_num(sub, nan=1e4) - tope, 0, None) / 2.0) ** 2      # subir por encima del agua cuesta mucho
+        try:
+            mcp = MCP_Geometric(coste); mcp.find_costs([pa], [pb]); cam = np.asarray(mcp.traceback(pb), float)
+        except Exception: continue
+        xy = np.column_stack([X0 + (cam[:, 1] + c0 + 0.5) * res, Y1 - (cam[:, 0] + f0 + 0.5) * res])
+        partes += [linea[ini:i + 1], xy[1:-1]]; ini = i + 1
+    partes.append(linea[ini:])
+    return np.vstack([p for p in partes if len(p)])
+
+
 def preparar(provincia, dem="terrarium", res=None, rios="densa", lagos="hydrolakes", min_cuenca=None, trabajo="trabajo_hidro", progreso=None,
              red_densa=None, orden_min=1, principal=True, carpeta_datos="datos_capas", nombre_rio=None, nacientes=1, cuenca=None, cuencas=None, hueco=75.0, altura_naciente=None):
     """Límite IGN + rejilla + DEM + ríos + lagos de la provincia (+ el río principal y su perfil). Devuelve un dict con todo lo que usan los mapas.
@@ -194,7 +222,9 @@ def preparar(provincia, dem="terrarium", res=None, rios="densa", lagos="hydrolak
     rp, nrp, perf, rps = None, None, None, []
     if principal and red and lr:
         P(0.27, "Buscando el río principal y su perfil longitudinal…")
-        rps = rd.rios_principales(geom, red, max(1, int(nacientes or 0)))
+        fuente = rd.naciente_conocida(nombre_rio)                         # p. ej. el Yuna: no confundirlo con el Camú, más largo
+        rps = rd.rios_principales(geom, red, max(1, int(nacientes or 0)), fuente=fuente)
+        for r in rps: r["linea"] = _rellenar_saltos(r["linea"], z, R)        # el río no salta en recto sobre los embalses
         if rps:
             rp, nrp = rps[0]["linea"], rps[0]["nombre"]
             nrp = nr.bonito(nombre_rio.strip()) if (nombre_rio or "").strip() else nr.nombrar(rp, geom, carpeta_datos, nombre, nrp)

@@ -312,12 +312,30 @@ def rios(geom, red, orden_min=1, recortar=True, puente=1500.0):
     return out
 
 
-def rios_principales(geom, red, n=1, min_km=5.0):
+# nacientes conocidas (lat, lon): el río principal sigue al río de ese nombre desde aquí, aunque otro afluente sea más largo
+# (el Camú es más largo que el curso alto del Yuna, pero el Yuna nace en el cerro Montoso, en Bonao).
+NACIENTES_CONOCIDAS = {"Río Yuna": (18.78778, -70.41806)}
+
+
+def naciente_conocida(nombre):
+    """(x, y) en EPSG:32619 de la naciente conocida del río `nombre`, o None."""
+    import unicodedata
+    clave = lambda t: "".join(c for c in unicodedata.normalize("NFD", str(t or "")) if unicodedata.category(c) != "Mn").lower().replace("rio ", "").strip()
+    for k, (la, lo) in NACIENTES_CONOCIDAS.items():
+        if nombre and clave(k) == clave(nombre):
+            from pyproj import Transformer
+            return Transformer.from_crs(4326, 32619, always_xy=True).transform(lo, la)
+    return None
+
+
+def rios_principales(geom, red, n=1, min_km=5.0, fuente=None, radio=2000.0, salto=12000.0):
     """Los `n` ríos principales de la provincia. El primero es el recorrido más largo DENTRO de la provincia siguiendo el agua
     (así no se elige un río que solo hace de frontera); los siguientes, los recorridos más largos que quedan sin tocar los ya
     elegidos (los grandes afluentes), si miden al menos `min_km` y la quinta parte del primero.
     Devuelve [dict(linea=Nx2 en el sentido del agua, de su primer a su último punto dentro; nombre=None o el de la red;
-    nace=True si empieza en su naciente dentro de la provincia, False si entra desde otra provincia)]."""
+    nace=True si empieza en su naciente dentro de la provincia, False si entra desde otra provincia)].
+    fuente: (x, y) de la naciente conocida del río principal (ver NACIENTES_CONOCIDAS). Si cae dentro, el primero va desde el cauce
+    mayor a menos de `radio` m de ese punto (subiendo por su brazo más largo) hasta donde el agua sale del mapa."""
     import shapely
     g, c = _leer_caja(red, geom)
     if not len(g): return []
@@ -341,12 +359,46 @@ def rios_principales(geom, red, n=1, min_km=5.0):
                 j = max(ins, key=lambda i: arriba[i]); mejor[e] = j; arriba[e] = largo_in[e] + arriba[j]
             else: arriba[e] = largo_in[e]
         arriba[usado] = -1
-        e = int(np.argmax(arriba))
-        if arriba[e] <= 0: break
-        if out and arriba[e] / 1000 < max(min_km, 0.2 * out[0]["km"]): break
-        camino, visto = [e], {e}
-        while mejor[camino[-1]] >= 0 and int(mejor[camino[-1]]) not in visto:
-            camino.append(int(mejor[camino[-1]])); visto.add(camino[-1])
+        camino = None
+        if not out and fuente is not None and shapely.contains_xy(zona, *fuente):
+            pf = shapely.Point(*fuente); d = shapely.distance(g, pf)
+            cerca = np.flatnonzero((d <= radio) & ~usado)
+            if len(cerca):
+                e0 = int(cerca[np.argmax(k[cerca])])                       # el cauce mayor junto a la naciente
+                sube, visto = [e0], {e0}
+                while mejor[sube[-1]] >= 0 and int(mejor[sube[-1]]) not in visto:
+                    sube.append(int(mejor[sube[-1]])); visto.add(sube[-1])
+                sale = {}
+                for i in range(len(g)): sale.setdefault(int(u[i]), []).append(i)
+                # la desembocadura: el final del recorrido más largo; «llega» = los tramos cuya agua acaba ahí
+                boca = int(np.argmax(arriba)); llega, pila = {boca}, [boca]
+                while pila:
+                    for i in entra.get(int(u[pila.pop()]), []):
+                        if i not in llega: llega.add(i); pila.append(i)
+                fin_xy = shapely.get_coordinates(shapely.get_point(g, -1))
+                baja, cur = [], e0
+                while True:                                                 # aguas abajo hasta que sale del mapa
+                    sig = [i for i in sale.get(int(v[cur]), []) if i not in visto and not usado[i]]
+                    if sig:
+                        cur = max(sig, key=lambda i: k[i]); baja.append(cur); visto.add(cur); continue
+                    if cur in llega or not llega: break
+                    # la red se corta (p. ej. en el embalse de Hatillo): se sigue por el tramo más cercano, a menos de
+                    # `salto` m, cuya agua sí llega a la desembocadura
+                    d2 = shapely.distance(g, shapely.Point(*fin_xy[cur]))
+                    cand = [i for i in np.flatnonzero(d2 <= salto) if int(i) in llega and int(i) not in visto and not usado[i]]
+                    if not cand: break
+                    cur = int(min(cand, key=lambda i: d2[i])); baja.append(cur); visto.add(cur)
+                    print(f"  el río se corta a {d2[cur] / 1000:.1f} km (embalse o hueco en la red): se sigue aguas abajo")
+                camino = list(reversed(baja)) + sube; e = camino[0]
+                arriba[e] = float(sum(largo_in[i] for i in camino))
+            else: print(f"  (la naciente conocida no está a menos de {radio / 1000:.0f} km de la red: se usa el recorrido más largo)")
+        if camino is None:
+            e = int(np.argmax(arriba))
+            if arriba[e] <= 0: break
+            if out and arriba[e] / 1000 < max(min_km, 0.2 * out[0]["km"]): break
+            camino, visto = [e], {e}
+            while mejor[camino[-1]] >= 0 and int(mejor[camino[-1]]) not in visto:
+                camino.append(int(mejor[camino[-1]])); visto.add(camino[-1])
         usado[camino] = True
         coords = np.vstack([np.asarray(shapely.get_coordinates(g[i])) for i in reversed(camino)])
         adentro = np.flatnonzero(shapely.contains_xy(zona, coords[:, 0], coords[:, 1]))
